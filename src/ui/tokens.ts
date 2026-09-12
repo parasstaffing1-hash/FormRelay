@@ -9,6 +9,76 @@
  * Scales are deliberately short. A long scale is the same as no scale: if there are
  * fourteen font sizes, nobody can pick the right one.
  */
+/**
+ * Self-hosted webfonts.
+ *
+ * Instrument Sans and Instrument Serif, SIL OFL 1.1 (licences alongside the files in
+ * public/assets/fonts). Self-hosted rather than pulled from a CDN because the CSP
+ * declares `font-src 'self'` -- a Google Fonts link would be blocked, and same-origin
+ * is faster anyway with no third-party connection to set up.
+ *
+ * Both are variable, so one file per style covers 400-700 and the UI can use real
+ * weights instead of the synthetic ones a static family forces.
+ *
+ * `swap` over `block`: text is readable in the fallback immediately and reflows once,
+ * which beats a flash of nothing on a slow connection. The fallback stack is metric-
+ * adjacent so that reflow stays small.
+ *
+ * The unicode-range split is Google's own: a page of English never downloads the
+ * latin-ext file at all, and a name with an accent in it pulls the extra 11KB only
+ * when one actually appears.
+ */
+export const FONT_FACES = String.raw`
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-sans-normal-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-sans-normal-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-sans-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-sans-italic-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-serif-normal-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/instrument-serif-italic-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+`;
+
 export const TOKENS = String.raw`
 :root {
   /* ---- spacing: 4px grid ---------------------------------------------- */
@@ -27,7 +97,8 @@ export const TOKENS = String.raw`
   /* ---- typography ------------------------------------------------------
      One family, four real weights. Synthetic weights (450, 550, 650) are not
      present in system UI fonts and get faked inconsistently per platform. */
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-ui: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --weight-normal: 400;
@@ -51,10 +122,10 @@ export const TOKENS = String.raw`
   --tracking-normal: 0;
 
   /* ---- radius ---------------------------------------------------------- */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
   --radius-full: 999px;
 
   /* ---- control sizing -------------------------------------------------- */
@@ -72,52 +143,91 @@ export const TOKENS = String.raw`
   --sidebar-width: 240px;
   --topbar-height: 48px;
 
-  /* ---- colour: neutral ramp + one accent -------------------------------
-     Borders and hovers are alpha so they compose over any surface. */
+  /* ---- colour: one ink, composed at different strengths ----------------
+     A Notion-style ramp: a single warm near-black (#37352F) laid over white at
+     varying alpha, rather than a set of independently chosen greys. Everything
+     tints toward the same hue, which is what stops a neutral UI looking muddy.
+
+     The alphas are not Notion's own. Notion's secondary text sits at .65 (4.18:1)
+     and its tertiary at .5 (2.81:1) — both under the 4.5:1 floor for normal text.
+     The tiers here are set at .84 and .72, measured on BOTH the white page and the
+     #F7F6F3 panel, so hierarchy comes from weight and size rather than from text
+     nobody can read. */
   --background: #ffffff;
-  --foreground: #1a1a1a;
+  --foreground: #37352f;
   --surface: #ffffff;
-  --surface-subtle: #f8f8f7;
+  --surface-subtle: #f7f6f3;
   --surface-raised: #ffffff;
-  --muted: rgba(23, 23, 23, 0.05);
-  --muted-hover: rgba(23, 23, 23, 0.08);
-  --muted-foreground: rgba(23, 23, 23, 0.68);
-  --subtle-foreground: rgba(23, 23, 23, 0.60);
-  --border: rgba(23, 23, 23, 0.09);
-  --border-subtle: rgba(23, 23, 23, 0.06);
-  --border-strong: rgba(23, 23, 23, 0.16);
+  --muted: rgba(55, 53, 47, 0.055);
+  --muted-hover: rgba(55, 53, 47, 0.08);
+  --muted-foreground: rgba(55, 53, 47, 0.84);   /* 7.45:1 on white, 7.01 on panel */
+  --subtle-foreground: rgba(55, 53, 47, 0.72);  /* 5.11:1 on white, 4.93 on panel */
+  --border: rgba(55, 53, 47, 0.09);
+  --border-subtle: rgba(55, 53, 47, 0.055);
+  --border-strong: rgba(55, 53, 47, 0.16);
 
-  --primary: #2f6feb;
-  --primary-hover: #2560d4;
-  --primary-active: #1f52b8;
+  /* Notion's blue is #2383E2, which is 3.88:1 on white — fine as a fill behind
+     white text, short of AA as text on the page. Text uses the deeper tone; the
+     bright one stays for fills and rings, where the 3:1 non-text floor applies. */
+  --primary: #2383e2;
+  --primary-hover: #1a6dbe;
+  --primary-active: #155a9d;
   --primary-foreground: #ffffff;
-  --primary-subtle: rgba(47, 111, 235, 0.09);
-  --primary-ring: rgba(47, 111, 235, 0.36);
+  --primary-subtle: rgba(35, 131, 226, 0.09);
+  --primary-ring: rgba(35, 131, 226, 0.36);
 
-  --success: #147d47;
-  --success-foreground: #0f6a3c;
-  --success-subtle: rgba(20, 125, 71, 0.10);
+  --success: #0f7b55;
+  --success-foreground: #0b6647;
+  --success-subtle: rgba(15, 123, 85, 0.10);
   --warning-foreground: #8a5a00;
-  --warning-subtle: rgba(180, 120, 0, 0.12);
-  --danger: #c9372c;
-  --danger-hover: #ad2e24;
-  --danger-foreground: #b4291f;
-  --danger-subtle: rgba(201, 55, 44, 0.10);
+  --warning-subtle: rgba(203, 145, 47, 0.13);
+  --danger: #c4453d;
+  --danger-hover: #a83a33;
+  --danger-foreground: #a8392f;
+  --danger-subtle: rgba(196, 69, 61, 0.10);
 
   /* ---- elevation -------------------------------------------------------
      Flat by default. Depth is reserved for surfaces that float above the page. */
-  --shadow-xs: 0 1px 2px rgba(16, 16, 16, 0.04);
-  --shadow-sm: 0 1px 3px rgba(16, 16, 16, 0.06), 0 1px 2px rgba(16, 16, 16, 0.04);
-  --shadow-md: 0 4px 12px rgba(16, 16, 16, 0.08), 0 2px 4px rgba(16, 16, 16, 0.04);
-  --shadow-lg: 0 12px 32px rgba(16, 16, 16, 0.12), 0 4px 8px rgba(16, 16, 16, 0.06);
+  --shadow-xs: 0 0 0 1px rgba(15, 15, 15, 0.04);
+  --shadow-sm: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 2px 4px rgba(15, 15, 15, 0.06);
+  --shadow-md: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.10), 0 9px 24px rgba(15, 15, 15, 0.10);
+  --shadow-lg: 0 0 0 1px rgba(15, 15, 15, 0.05), 0 8px 16px rgba(15, 15, 15, 0.10), 0 20px 48px rgba(15, 15, 15, 0.16);
+  --glass-border: rgba(55, 53, 47, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.70);
 
   /* ---- motion ----------------------------------------------------------
-     Short and functional. Transform and opacity only, so nothing triggers layout. */
+     Transform and opacity only, so nothing triggers layout.
+
+     Two registers. UI motion is short and functional — a menu opening owes the
+     user speed, not choreography. Expressive motion (scroll-linked scenes, first
+     reveals, hero entrances) is slower and decelerates hard, which is what reads
+     as "settling into place" rather than "arriving".
+
+     The curves are asymmetric on purpose: things leave faster than they enter,
+     because an exit the user already asked for should not make them wait. */
   --ease: cubic-bezier(0.2, 0, 0.13, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: ease-in-out;
   --motion-fast: 120ms;
   --motion: 180ms;
   --motion-slow: 240ms;
+
+  /* Expressive register. */
+  --ease-entrance: cubic-bezier(0.22, 1, 0.36, 1);   /* deceleration, for things arriving */
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);           /* acceleration, for things leaving */
+  --ease-emphasis: cubic-bezier(0.65, 0, 0.35, 1);   /* symmetric, for A-to-B moves */
+  /* One controlled overshoot. Used for confirmations, never for anything the
+     user repeats often — a bounce is charming once and irritating on the tenth try. */
+  --ease-spring: linear(
+    0, 0.006, 0.025, 0.101, 0.539 0.35, 0.826 0.45, 0.94, 1.007, 1.033,
+    1.035, 1.026, 1.014 0.8, 1.001, 0.998, 1
+  );
+
+  --motion-reveal: 640ms;
+  --motion-scene: 900ms;
+  /* Stagger between siblings in a revealing group. Long enough to read as a
+     sequence, short enough that the last item is not still waiting. */
+  --motion-stagger: 70ms;
 
   --focus-ring: 0 0 0 2px var(--background), 0 0 0 4px var(--primary-ring);
 
@@ -126,17 +236,17 @@ export const TOKENS = String.raw`
 
 [data-theme="dark"] {
   --background: #191919;
-  --foreground: rgba(255, 255, 255, 0.86);
-  --surface: #191919;
-  --surface-subtle: #1f1f1f;
-  --surface-raised: #232323;
-  --muted: rgba(255, 255, 255, 0.06);
-  --muted-hover: rgba(255, 255, 255, 0.10);
-  --muted-foreground: rgba(255, 255, 255, 0.62);
-  --subtle-foreground: rgba(255, 255, 255, 0.48);
-  --border: rgba(255, 255, 255, 0.10);
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.18);
+  --foreground: rgba(255, 255, 255, 0.81);     /* 11.7:1 on the ground */
+  --surface: #202020;
+  --surface-subtle: #1e1e1e;
+  --surface-raised: #252525;
+  --muted: rgba(255, 255, 255, 0.055);
+  --muted-hover: rgba(255, 255, 255, 0.09);
+  --muted-foreground: rgba(255, 255, 255, 0.65);  /* 8.0:1 */
+  --subtle-foreground: rgba(255, 255, 255, 0.52); /* 5.5:1 */
+  --border: rgba(255, 255, 255, 0.094);
+  --border-subtle: rgba(255, 255, 255, 0.055);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
   --primary: #4b8bf5;
   --primary-hover: #5d97f7;
@@ -158,6 +268,8 @@ export const TOKENS = String.raw`
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.40), 0 1px 2px rgba(0, 0, 0, 0.30);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.30);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55), 0 4px 8px rgba(0, 0, 0, 0.35);
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-highlight: rgba(255, 255, 255, 0.05);
 
   color-scheme: dark;
 }
@@ -167,5 +279,27 @@ export const TOKENS = String.raw`
 }
 @media (max-width: 420px) {
   :root { --page-gutter: 16px; }
+}
+
+/* One place to honour the OS setting. Durations collapse rather than animations
+   being removed, so anything that depends on a transitionend still fires and no
+   element is left stranded mid-state. Scroll-linked scenes read this flag in JS
+   and cut to their end positions instead of scrubbing. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 1ms;
+    --motion: 1ms;
+    --motion-slow: 1ms;
+    --motion-reveal: 1ms;
+    --motion-scene: 1ms;
+    --motion-stagger: 0ms;
+    --ease-spring: linear(0, 1);
+  }
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 `;

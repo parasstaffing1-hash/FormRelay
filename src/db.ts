@@ -319,13 +319,24 @@ export async function countCompletedForForm(db: D1Database, formId: string): Pro
 
 export const SUBMISSIONS_PAGE_SIZE = 25;
 
-export type SubmissionFilter = { formId?: string; spamOnly?: boolean; limit?: number; page?: number };
+export type SubmissionFilter = { formId?: string; spamOnly?: boolean; limit?: number; page?: number; workspaceId?: string };
 
+/**
+ * `submissions` has no `workspace_id` of its own, so a submission belongs to whichever
+ * workspace owns its form. Callers that render anything an admin can see MUST pass
+ * `workspaceId`; without it this returns rows from every tenant, which is how the
+ * dashboard counts and the inbox were leaking across workspaces.
+ *
+ * Predicating on the joined `forms` row also drops submissions whose form has been
+ * deleted. That is intended: an orphaned row belongs to no workspace, so it belongs in
+ * nobody's inbox.
+ */
 function submissionWhere(filter: SubmissionFilter): { where: string; binds: (string | number)[] } {
   const clauses: string[] = [];
   const binds: (string | number)[] = [];
   if (filter.formId) { clauses.push("s.form_id = ?"); binds.push(filter.formId); }
   if (filter.spamOnly) clauses.push("s.is_spam = 1");
+  if (filter.workspaceId) { clauses.push("f.workspace_id = ?"); binds.push(filter.workspaceId); }
   return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", binds };
 }
 
@@ -351,10 +362,24 @@ export async function listSubmissions(db: D1Database, filter: SubmissionFilter =
 export async function countSubmissions(db: D1Database, filter: SubmissionFilter = {}): Promise<number> {
   const { where, binds } = submissionWhere(filter);
   const row = await db
-    .prepare(`SELECT COUNT(*) AS n FROM submissions s ${where}`)
+    .prepare(`SELECT COUNT(*) AS n FROM submissions s LEFT JOIN forms f ON f.id = s.form_id ${where}`)
     .bind(...binds)
     .first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+/** Cross-resource search for the admin command palette. The form join is an
+ * intentional tenancy boundary: response payloads are only searched inside the
+ * current workspace, even though public ingestion remains form-id based. */
+export async function searchSubmissions(db: D1Database, query: string, workspaceId: string = DEFAULT_WORKSPACE): Promise<SubmissionWithContext[]> {
+  const q = `%${query.trim().slice(0, 120)}%`;
+  const { results } = await db.prepare(
+    `SELECT s.*, f.name AS form_name FROM submissions s
+     JOIN forms f ON f.id = s.form_id
+     WHERE f.workspace_id = ? AND (s.data LIKE ? OR f.name LIKE ? OR s.referer LIKE ?)
+     ORDER BY s.created_at DESC LIMIT 25`
+  ).bind(workspaceId, q, q, q).all<SubmissionWithContext>();
+  return results ?? [];
 }
 
 export type FormSubmissionsOptions = { page?: number; limit?: number };
@@ -417,11 +442,11 @@ function startOfMonth(): number {
   return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
 }
 
-export async function getDashboardStats(db: D1Database): Promise<DashboardStats> {
+export async function getDashboardStats(db: D1Database, workspaceId: string = DEFAULT_WORKSPACE): Promise<DashboardStats> {
   const [forms, subs, month] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS n FROM forms WHERE archived = 0").first<{ n: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM submissions").first<{ n: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE created_at >= ?").bind(startOfMonth()).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM forms WHERE archived = 0 AND workspace_id = ?").bind(workspaceId).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM submissions s INNER JOIN forms f ON f.id = s.form_id WHERE f.workspace_id = ?").bind(workspaceId).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM submissions s INNER JOIN forms f ON f.id = s.form_id WHERE f.workspace_id = ? AND s.created_at >= ?").bind(workspaceId, startOfMonth()).first<{ n: number }>(),
   ]);
   return {
     form_count: forms?.n ?? 0,
@@ -430,8 +455,8 @@ export async function getDashboardStats(db: D1Database): Promise<DashboardStats>
   };
 }
 
-export async function recentSubmissions(db: D1Database, limit = 8): Promise<SubmissionWithContext[]> {
-  return listSubmissions(db, { limit });
+export async function recentSubmissions(db: D1Database, limit = 8, workspaceId: string = DEFAULT_WORKSPACE): Promise<SubmissionWithContext[]> {
+  return listSubmissions(db, { limit, workspaceId });
 }
 
 /* ================= analytics ================= */
@@ -953,6 +978,44 @@ export async function createInvitation(db: D1Database, email: string, role: "edi
 
 export async function getInvitationByHash(db: D1Database, tokenHash: string): Promise<InvitationRow | null> {
   return await db.prepare("SELECT * FROM invitations WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?").bind(tokenHash, Date.now()).first<InvitationRow>();
+}
+
+/**
+ * Creates a workspace and its first owner in one go — the self-serve counterpart to
+ * `acceptInvitation`, which only ever joins someone to a workspace that already exists.
+ *
+ * The email uniqueness check is advisory, not the guarantee: `users.email` carries a
+ * UNIQUE constraint, and two simultaneous signups for the same address would both pass
+ * a read-then-write check. The insert is what actually decides, and the caller turns
+ * the constraint violation into the same "already registered" answer. Checking first
+ * only buys a better message in the common case.
+ *
+ * Ordering matters: workspace, then user, then membership. A membership row pointing at
+ * either a missing workspace or a missing user is the one state that would strand an
+ * account with no way to reach anything.
+ */
+export async function createWorkspaceWithOwner(
+  db: D1Database,
+  input: { workspaceName: string; email: string; name: string; passwordHash: string }
+): Promise<{ user: UserRow; workspaceId: string }> {
+  const now = Date.now();
+  const workspaceId = `ws_${randomId(12)}`;
+  const user: UserRow = {
+    id: `usr_${randomId(12)}`,
+    email: input.email,
+    name: input.name,
+    password_hash: input.passwordHash,
+    created_at: now,
+  };
+
+  await db.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)")
+    .bind(workspaceId, input.workspaceName, now).run();
+  await db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(user.id, user.email, user.name, user.password_hash, now).run();
+  await db.prepare("INSERT INTO memberships (user_id, workspace_id, role, created_at) VALUES (?, ?, 'owner', ?)")
+    .bind(user.id, workspaceId, now).run();
+
+  return { user, workspaceId };
 }
 
 export async function acceptInvitation(db: D1Database, invitation: InvitationRow, name: string, passwordHash: string): Promise<UserRow> {

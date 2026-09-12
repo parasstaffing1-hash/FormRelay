@@ -1,7 +1,8 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { Bindings, FormRow, SubmissionRow } from "./types";
-import { hmacSign, hmacVerify, csvCell, escapeHtml, hashPassword, verifyPassword, timingSafeEqual } from "./util";
+import { hmacSign, hmacVerify, csvCell, escapeHtml, hashPassword, verifyPassword, timingSafeEqual, fmtDateTime } from "./util";
 import {
   createForm,
   duplicateForm,
@@ -21,6 +22,7 @@ import {
   deleteForm,
   insertSubmission,
   listSubmissions,
+  searchSubmissions,
   countSubmissions,
   listSubmissionsForForm,
   countSubmissionsForForm,
@@ -77,6 +79,7 @@ import {
   createInvitation,
   getInvitationByHash,
   acceptInvitation,
+  createWorkspaceWithOwner,
   deleteMembership,
   getMembership,
   updateSubmissionMeta,
@@ -133,7 +136,7 @@ import { generateQrSvg } from "./qr";
 import apiApp from "./api";
 import { spillIfLarge, resolveSpilledData } from "./spill";
 import { parseSchema, emptySchema, validateBlockValue, isSchemaV2 } from "./blocks";
-import { evaluateRules, pipeText, validateSchemaV2, resolveVariables, selectEnding } from "./logic";
+import { evaluateRules, pipeText, validateSchemaV2, resolveVariables, resolveCalculatedAnswers, selectEnding, scoreQuiz } from "./logic";
 import { executeWorkflow } from "./workflow-engine";
 import { checkFormHealth } from "./health";
 import { verifyChain, verifyPrefill, buildPrefillUrl, PREFILL_SIG_PARAM } from "./integrity";
@@ -151,7 +154,7 @@ import { sendNotification, sendAutoReply, selectProvider, EmailDeliveryError } f
 import { checkSpam, normalizePayload } from "./spam";
 import { deliverSubmission, sendTestWebhook, sweepRetries } from "./webhooks";
 import { TwoFactorPage } from "./pages/two-factor";
-import { sweepRateCounters } from "./ratelimit";
+import { sweepRateCounters, consume } from "./ratelimit";
 import { countryFromRequest, rankCountries } from "./geo";
 import {
   verify as verifyTotp,
@@ -168,16 +171,24 @@ import { getFiles, countFiles, totalStorage, getFile, saveUpload, deleteFile, va
 import { CLIENT_JS_WITH_GUARDS, GUARDS_JS } from "./ui/client";
 import { CSS } from "./ui/styles";
 import { AppShell, CommandItem, THEME_BOOT, PALETTE_WIRE } from "./ui/shell";
-import { PageHead, Button } from "./ui/components";
+import { BRAND_MARK_SVG, IconClock } from "./ui/icons";
+import { PageHead, Button, EmptyState } from "./ui/components";
 import { HomePage } from "./pages/home";
 import { FormsPage } from "./pages/forms";
 import { FormDetailPage, FormTab } from "./pages/form-detail";
 import { InboxPage } from "./pages/inbox";
 import { SubmissionDetailPage } from "./pages/submission-detail";
 import { WebhooksPage, WebhookDetailPage, ComingSoonPage } from "./pages/webhook-pages";
-import { WorkflowsPage, FilesPage, SettingsPage, SettingsSection, LoginPage, LandingPage } from "./pages/misc";
+import { WorkflowsPage, FilesPage, SettingsPage, SettingsSection, LoginPage } from "./pages/misc";
+import { LandingPage, LAND_MOTION_JS } from "./pages/landing";
 import { ContactsPage, ContactDetailPage } from "./pages/contacts";
 import { InsightsPage } from "./pages/insights";
+import { SearchPage } from "./pages/search";
+import { NoticePage, NoticeTone, PubIconLock } from "./pages/public-shell";
+import { ReceiptPage, ReceiptPrintPage, ReceiptRow } from "./pages/receipt";
+import { InvitePage } from "./pages/invite";
+import { SignupPage, SignupClosedPage } from "./pages/signup";
+import { ThankYouPage, QuizScore } from "./pages/thank-you";
 import { fieldFunnel, completionStats, answerDistribution, deviceBreakdown, Respondent, InsightBlock } from "./insights";
 import { templateSchema, TemplateKey } from "./templates";
 
@@ -192,6 +203,14 @@ const NAV_ICONS: Record<string, string> = {
   settings: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z",
 };
+
+function localizedSchemaText(schema: ReturnType<typeof parseSchema>, requested: string | null | undefined, key: string, fallback: string): string {
+  if (!schema || !isSchemaV2(schema)) return fallback;
+  const candidate = requested && /^[a-z]{2,12}(?:-[A-Z]{2})?$/.test(requested) ? requested : schema.settings.defaultLocale || "en";
+  const table = schema.settings.translations?.[candidate];
+  const value = table?.[key];
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
 
 type Env = { Bindings: Bindings; Variables: { ingestBody?: string; workspaceId?: string } };
 const app = new Hono<Env>();
@@ -250,7 +269,29 @@ app.use("*", async (c, next) => {
   c.res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   c.res.headers.set("Content-Security-Policy", await contentSecurityPolicy());
   if (new URL(c.req.url).pathname.startsWith("/admin")) c.res.headers.set("X-Frame-Options", "DENY");
+  c.res = await withDoctype(c.res);
 });
+
+/**
+ * Puts `<!DOCTYPE html>` in front of every HTML response.
+ *
+ * `c.html(<Page />)` renders the JSX element and nothing else, so pages built from a
+ * component — which is all of them — were being served without a doctype and parsed in
+ * quirks mode. That is not cosmetic: in quirks mode `document.scrollingElement` is
+ * `<body>` rather than `<html>`, which silently breaks `window.scrollTo` and anything
+ * scroll-driven built on it, and the legacy box model changes how borders and padding
+ * resolve.
+ *
+ * Done here rather than at ~60 call sites so a page added later cannot forget it. Only
+ * text/html is touched; JSON, JS assets, CSV exports and R2 downloads stream through
+ * untouched, as does a body that already declares a doctype.
+ */
+async function withDoctype(res: Response): Promise<Response> {
+  if (!(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+  if (!res.body) return res;
+  const body = await res.text();
+  return new Response(/^\s*<!/.test(body) ? body : `<!DOCTYPE html>${body}`, res);
+}
 
 /* ---------- helpers ---------- */
 
@@ -376,6 +417,47 @@ function sameOriginCheck(c: { req: { header: (name: string) => string | undefine
 }
 
 /**
+ * A refusal on a public route — an unknown endpoint, a closed form, a spent receipt link.
+ *
+ * A browser gets the branded notice page; every other caller keeps the exact plain-text
+ * body it received before, so no existing integration has to change. The split is on
+ * Accept rather than on content-type, because a form POSTed from a page sends
+ * `application/x-www-form-urlencoded` and still wants a page back.
+ */
+type Refusal = { title: string; body: string; tone?: NoticeTone; fine?: string; action?: { label: string; href: string } };
+
+function publicRefusal(
+  c: Context<Env>,
+  status: ContentfulStatusCode,
+  refusal: Refusal
+): Response | Promise<Response> {
+  if (!(c.req.header("accept") ?? "").includes("text/html")) return c.text(refusal.body, status);
+  return c.html(
+    <NoticePage
+      title={refusal.title}
+      body={refusal.body}
+      tone={refusal.tone ?? "neutral"}
+      fine={refusal.fine}
+      actions={refusal.action ? <a class="btn-secondary" href={refusal.action.href}>{refusal.action.label}</a> : undefined}
+    />,
+    status
+  );
+}
+
+const INVITE_GONE: Refusal = {
+  title: "Invitation expired",
+  body: "This invitation is invalid or has already been used.",
+  tone: "warning",
+  fine: "Ask a workspace owner to send you a new invitation.",
+};
+
+const RECEIPT_GONE: Refusal = {
+  title: "Response not found",
+  body: "This link is invalid, or the response has already been deleted.",
+  fine: "Receipt links are single-purpose and stop working once a response is erased.",
+};
+
+/**
  * Who is making this request, for audit records and field-level access control.
  * Falls back to the bootstrap owner when the legacy password session is in use.
  */
@@ -436,10 +518,14 @@ async function persistOrPark<T>(
   }
 }
 
-function receiptLinkHtml(origin: string, token: string): string {
-  if (!token) return "";
-  const href = `${origin}/r/${token}`;
-  return `<p style="color:#787774;font-size:12.5px;margin-top:22px;line-height:1.6">Keep this link to view, export, or delete your response:<br><a href="${escapeHtml(href)}" style="color:#2383e2;word-break:break-all">${escapeHtml(href)}</a></p>`;
+/** The respondent's own link to their response, or undefined when the form issues none. */
+function receiptUrl(origin: string, token: string): string | undefined {
+  return token ? `${origin}/r/${token}` : undefined;
+}
+
+/** A quiz result, but only when the form is configured to show it back. */
+function shownScore(score: QuizScore | null | undefined, schema: { settings: { quizShowScore?: boolean } }): QuizScore | undefined {
+  return score && schema.settings.quizShowScore !== false ? score : undefined;
 }
 
 function newResumeToken(): string {
@@ -480,6 +566,7 @@ function baseCommands(origin: string): CommandItem[] {
     { label: "New form", href: "/admin/forms?new=1", icon: NAV_ICONS.form, keywords: "create add endpoint" },
     { label: "Go to Home", href: "/admin", icon: NAV_ICONS.home },
     { label: "Go to Forms", href: "/admin/forms", icon: NAV_ICONS.form },
+    { label: "Search everything", href: "/admin/search", icon: NAV_ICONS.inbox, keywords: "global forms responses contacts" },
     { label: "Search submissions", href: "/admin/submissions", icon: NAV_ICONS.inbox, keywords: "inbox find" },
     { label: "Go to Contacts", href: "/admin/contacts", icon: NAV_ICONS.inbox, keywords: "leads crm people" },
     { label: "Go to Workflows", href: "/admin/workflows", icon: NAV_ICONS.zap },
@@ -494,12 +581,41 @@ function baseCommands(origin: string): CommandItem[] {
 
 const JS_HEADERS = { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=3600" };
 
+/**
+ * Serves a script with an ETag so a deploy cannot leave a browser on stale JS.
+ *
+ * These bundles live at fixed, unfingerprinted paths, so `max-age=3600` alone meant a
+ * client could hold a cached copy for an hour after a deploy while being served fresh
+ * HTML against it — new markup driven by old code, which is the hard kind of bug to
+ * reproduce because it only reproduces for whoever cached at the wrong moment.
+ *
+ * `no-cache` here is not "do not cache": it caches and revalidates, so the normal case
+ * is a 304 with no body. The tag is the content hash, computed once per isolate.
+ */
+const etagCache = new Map<string, string>();
+async function scriptResponse(c: Context<Env>, key: string, body: string, extra?: Record<string, string>): Promise<Response> {
+  let tag = etagCache.get(key);
+  if (!tag) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+    tag = `"${Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}"`;
+    etagCache.set(key, tag);
+  }
+  const headers = { ...JS_HEADERS, "cache-control": "no-cache", etag: tag, ...(extra ?? {}) };
+  if (c.req.header("if-none-match") === tag) return new Response(null, { status: 304, headers });
+  return new Response(body, { headers });
+}
+const SVG_HEADERS = { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400, immutable" };
+
 // Served as files rather than inlined so the CSP can keep our own script-src hash stable.
-app.get("/assets/app.js", () => new Response(CLIENT_JS_WITH_GUARDS + PALETTE_WIRE, { headers: JS_HEADERS }));
-app.get("/assets/builder.js", () => new Response(BUILDER_JS, { headers: JS_HEADERS }));
-app.get("/assets/form-runtime.js", () => new Response(FORM_RUNTIME_JS, { headers: JS_HEADERS }));
-app.get("/assets/guards.js", () => new Response(GUARDS_JS, { headers: JS_HEADERS }));
-app.get("/assets/pow.js", () => new Response(POW_CLIENT_JS, { headers: JS_HEADERS }));
+app.get("/assets/app.js", (c) => scriptResponse(c, "app", CLIENT_JS_WITH_GUARDS + PALETTE_WIRE));
+app.get("/assets/builder.js", (c) => scriptResponse(c, "builder", BUILDER_JS));
+app.get("/assets/form-runtime.js", (c) => scriptResponse(c, "runtime", FORM_RUNTIME_JS));
+app.get("/assets/guards.js", (c) => scriptResponse(c, "guards", GUARDS_JS));
+app.get("/assets/pow.js", (c) => scriptResponse(c, "pow", POW_CLIENT_JS));
+app.get("/assets/landing.js", (c) => scriptResponse(c, "landing", LAND_MOTION_JS));
+app.get("/assets/brand-mark.svg", () => new Response(BRAND_MARK_SVG, { headers: SVG_HEADERS }));
+app.get("/manifest.webmanifest", () => new Response(JSON.stringify({ name: "FormRelay", short_name: "FormRelay", start_url: "/", display: "standalone", background_color: "#f4efe8", theme_color: "#1d1916", icons: [{ src: "/assets/brand-mark.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }] }), { headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600" } }));
+app.get("/sw.js", () => new Response(`const CACHE="formrelay-public-v1";self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||(!u.pathname.startsWith("/f/")&&!u.pathname.startsWith("/s/")))return;e.respondWith(fetch(e.request).then(r=>{const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));return r}).catch(()=>caches.match(e.request)))})`, { headers: { ...JS_HEADERS, "service-worker-allowed": "/" } }));
 
 /* ---------- public submit endpoint (preserved) ---------- */
 
@@ -585,7 +701,7 @@ function isSubmitPath(url: string): boolean {
 }
 
 function queueUploads(
-  executionCtx: ExecutionContext,
+  executionCtx: Pick<ExecutionContext, "waitUntil">,
   env: Bindings,
   formId: string,
   submissionId: number | null,
@@ -638,14 +754,14 @@ app.post("/f/:id", async (c) => {
   }
 
   const form = await getForm(c.env.DB, formId);
-  if (!form) return c.text("Unknown form endpoint", 404);
-  if (form.archived) return c.text("This form is no longer accepting submissions.", 410);
+  if (!form) return publicRefusal(c, 404, { title: "Form not found", body: "Unknown form endpoint", fine: "Check the action URL on the form you submitted." });
+  if (form.archived) return publicRefusal(c, 410, { title: "Form closed", body: "This form is no longer accepting submissions.", tone: "warning" });
   const requestNow = Date.now();
-  if (form.open_at != null && requestNow < form.open_at) return c.text("This form is not open yet.", 403);
-  if (form.close_at != null && requestNow > form.close_at) return c.text(form.closed_message || "This form is closed.", 410);
-  if (form.submission_limit != null && form.submission_limit > 0 && await countCompletedForForm(c.env.DB, formId) >= form.submission_limit) return c.text(form.closed_message || "This form has reached its submission limit.", 410);
+  if (form.open_at != null && requestNow < form.open_at) return publicRefusal(c, 403, { title: "Not open yet", body: "This form is not open yet.", tone: "warning" });
+  if (form.close_at != null && requestNow > form.close_at) return publicRefusal(c, 410, { title: "Form closed", body: form.closed_message || "This form is closed.", tone: "warning" });
+  if (form.submission_limit != null && form.submission_limit > 0 && await countCompletedForForm(c.env.DB, formId) >= form.submission_limit) return publicRefusal(c, 410, { title: "Form closed", body: form.closed_message || "This form has reached its submission limit.", tone: "warning" });
   const respondentCookie = getCookie(c, `fr_responded_${formId}`);
-  if (form.one_per_respondent === 1 && respondentCookie === "1") return c.text("You have already submitted this form.", 409);
+  if (form.one_per_respondent === 1 && respondentCookie === "1") return publicRefusal(c, 409, { title: "Already submitted", body: "You have already submitted this form.", tone: "success" });
 
   const ct = contentType.toLowerCase();
   let data: Record<string, string> = {};
@@ -720,14 +836,21 @@ app.post("/f/:id", async (c) => {
 
   for (const key of ["_gotcha", "_honeypot", "_hp"]) {
     if ((data[key] ?? "").trim() !== "") {
+      // Indistinguishable from a real success, which is the entire point of the decoy.
       return isJson
         ? c.json({ ok: true })
-        : c.html("<!doctype html><body style='font-family:system-ui;display:flex;min-height:100vh;align-items:center;justify-content:center'><p>Thank you!</p></body>");
+        : c.html(<ThankYouPage heading="Thank you!" message="Your submission has been received." />);
     }
   }
 
   const schema = parseSchema(form.published_json);
   if (schema) {
+    if (isSchemaV2(schema)) {
+      // Calculated fields are derived data, never client authority. Rebuild the
+      // normalized payload before validation, labels, scoring, and persistence.
+      rawPayload = resolveCalculatedAnswers(schema, rawPayload);
+      data = normalizePayload(rawPayload);
+    }
     const smartVariables = isSchemaV2(schema) ? resolveVariables(schema.variables, rawPayload) : {};
     const pipeContext = { answers: rawPayload, variables: smartVariables, url: Object.fromEntries(new URL(c.req.url).searchParams.entries()), meta: { userAgent: c.req.header("user-agent") || "", referer: c.req.header("referer") || "" } };
     const smartState = isSchemaV2(schema) ? evaluateRules(schema.logic, pipeContext) : null;
@@ -778,7 +901,7 @@ app.post("/f/:id", async (c) => {
     if (Object.keys(errors).length > 0) {
       const origin = originOf(c.req.url);
       c.status(400);
-      return c.html(<PublicFormPage form={form} schema={schema} origin={origin} errors={errors} values={values} turnstileSiteKey={c.env.TURNSTILE_SITE_KEY} />);
+      return c.html(<PublicFormPage form={form} schema={schema} origin={origin} errors={errors} values={values} locale={new URL(c.req.url).searchParams.get("lang") ?? undefined} turnstileSiteKey={c.env.TURNSTILE_SITE_KEY} />);
     }
     const labels: Record<string, string> = {};
     const stored: Record<string, unknown> = {};
@@ -798,6 +921,8 @@ app.post("/f/:id", async (c) => {
       stored[block.id] = str;
       labels[block.id] = block.label;
     }
+    const quizScore = isSchemaV2(schema) ? scoreQuiz(schema, rawPayload) : null;
+    if (quizScore) stored["_quiz"] = quizScore;
     stored["_labels"] = labels;
     stored["_v"] = schema.version;
 
@@ -822,7 +947,7 @@ app.post("/f/:id", async (c) => {
     if (rawStoredJson.length > 10000 && c.env.FILES) {
       const spilled = await spillIfLarge(c.env, rawStoredJson);
       if (spilled.startsWith("r2://")) {
-        toStoreSchema = { _spilled: spilled, _labels: labels, _v: schema.version };
+        toStoreSchema = { _spilled: spilled, _labels: labels, _quiz: quizScore, _v: schema.version };
       }
     }
     // --- trust gates, before anything is persisted ---
@@ -1033,22 +1158,33 @@ app.post("/f/:id", async (c) => {
         ])
       );
     }
-    if (isJson) return c.json(receiptToken ? { ok: true, receipt: `${originOf(c.req.url)}/r/${receiptToken}` } : { ok: true });
+    if (isJson) return c.json(receiptToken ? { ok: true, receipt: `${originOf(c.req.url)}/r/${receiptToken}`, quiz: quizScore ?? undefined } : { ok: true, quiz: quizScore ?? undefined });
     const ackContext = { answers: rawPayload, variables: smartVariables, url: Object.fromEntries(new URL(c.req.url).searchParams.entries()), meta: {} };
     const dynamicRedirect = isSchemaV2(schema) && smartState?.redirect ? smartState.redirect : "";
     const endingRedirect = selectedEnding?.redirectUrl ? pipeText(selectedEnding.redirectUrl, ackContext) : "";
     const redirect = data._redirect || dynamicRedirect || endingRedirect || form.redirect_url || pipeText(schema.settings.redirectUrl, ackContext);
     if (redirect) return c.redirect(redirect, 303);
     if (selectedEnding || (schema.settings.successMessage && schema.settings.successMessage.trim() !== "")) {
-      const msg = selectedEnding ? pipeText(selectedEnding.message, ackContext) : pipeText(schema.settings.successMessage, ackContext);
-      const heading = selectedEnding?.title ? pipeText(selectedEnding.title, ackContext) : (smartState?.disqualified ? "Not eligible" : "Thank you!");
-      const safe = escapeHtml(msg);
+      const locale = new URL(c.req.url).searchParams.get("lang");
+      const msg = selectedEnding ? localizedSchemaText(schema, locale, `ending.${selectedEnding.id}.message`, pipeText(selectedEnding.message, ackContext)) : localizedSchemaText(schema, locale, "form.success", pipeText(schema.settings.successMessage, ackContext));
+      const heading = selectedEnding?.title ? localizedSchemaText(schema, locale, `ending.${selectedEnding.id}.title`, pipeText(selectedEnding.title, ackContext)) : (smartState?.disqualified ? "Not eligible" : localizedSchemaText(schema, locale, "form.thankYou", "Thank you!"));
       return c.html(
-        `<!doctype html><body style="font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#37352f"><div style="text-align:center;max-width:520px;padding:24px"><div style="font-size:34px;margin-bottom:8px">&#10003;</div><h1 style="font-size:20px;font-weight:600">${escapeHtml(heading)}</h1><p style="color:#37352f;font-size:14px;margin-top:8px;white-space:pre-wrap">${safe}</p>${receiptLinkHtml(originOf(c.req.url), receiptToken)}</div></body>`
+        <ThankYouPage
+          heading={heading}
+          message={msg}
+          disqualified={!!smartState?.disqualified}
+          score={shownScore(quizScore, schema)}
+          receiptUrl={receiptUrl(originOf(c.req.url), receiptToken)}
+        />
       );
     }
     return c.html(
-      `<!doctype html><body style="font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#37352f"><div style="text-align:center;max-width:520px;padding:24px"><div style="font-size:34px;margin-bottom:8px">&#10003;</div><h1 style="font-size:20px;font-weight:600">Thank you!</h1><p style="color:#787774;font-size:14px">Your submission has been received.</p>${receiptLinkHtml(originOf(c.req.url), receiptToken)}</div></body>`
+      <ThankYouPage
+        heading="Thank you!"
+        message="Your submission has been received."
+        score={shownScore(quizScore, schema)}
+        receiptUrl={receiptUrl(originOf(c.req.url), receiptToken)}
+      />
     );
   }
 
@@ -1149,9 +1285,7 @@ app.post("/f/:id", async (c) => {
   const redirect = data._redirect || form.redirect_url;
   if (redirect) return c.redirect(redirect, 303);
 
-  return c.html(
-    `<!doctype html><body style="font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#fff;color:#37352f"><div style="text-align:center"><div style="font-size:34px;margin-bottom:8px">&#10003;</div><h1 style="font-size:20px;font-weight:600">Thank you!</h1><p style="color:#787774;font-size:14px">Your submission has been received.</p></div></body>`
-  );
+  return c.html(<ThankYouPage heading="Thank you!" message="Your submission has been received." />);
 });
 
 app.get("/s/:slug", async (c) => {
@@ -1162,11 +1296,22 @@ app.get("/s/:slug", async (c) => {
 
 app.get("/f/:id", async (c) => {
   const form = await getForm(c.env.DB, c.req.param("id"));
-  if (!form) return c.text("Unknown form endpoint", 404);
-  if (form.archived) return c.text("This form is no longer accepting submissions.", 410);
+  if (!form) return publicRefusal(c, 404, { title: "Form not found", body: "Unknown form endpoint", fine: "Check the link you followed — this endpoint does not exist." });
+  if (form.archived) return publicRefusal(c, 410, { title: "Form closed", body: "This form is no longer accepting submissions.", tone: "warning" });
   const now = Date.now();
   const closed = (form.open_at != null && now < form.open_at) || (form.close_at != null && now > form.close_at) || (form.submission_limit != null && form.submission_limit > 0 && await countCompletedForForm(c.env.DB, form.id) >= form.submission_limit) || (form.one_per_respondent === 1 && getCookie(c, `fr_responded_${form.id}`) === "1");
-  if (closed) return c.html(<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><style dangerouslySetInnerHTML={{ __html: CSS }} /></head><body><main style="max-width:640px;margin:12vh auto;padding:32px;text-align:center;font-family:system-ui"><h1>{form.closed_message || "This form is closed."}</h1><p>Please contact the form owner if you need assistance.</p></main></body></html>, 410);
+  if (closed) {
+    return c.html(
+      <NoticePage
+        title={form.closed_message || "This form is closed."}
+        docTitle="Form closed"
+        tone="warning"
+        body="This form is not accepting responses right now."
+        fine="Please contact the form owner if you need assistance."
+      />,
+      410
+    );
+  }
   const accept = c.req.header("accept") ?? "";
   const isHtml = !accept || accept.includes("text/html") || accept.includes("*/*");
   const wantsJsonExplicit = accept.includes("application/json") && !accept.includes("text/html");
@@ -1199,7 +1344,7 @@ app.get("/f/:id", async (c) => {
     powChallenge: powBits > 0 ? await issuePowChallenge(form.id, trustSecret) : "",
     powBits,
   };
-  return c.html(<PublicFormPage form={form} schema={schema} origin={origin} values={values} trust={trust} turnstileSiteKey={c.env.TURNSTILE_SITE_KEY} />);
+  return c.html(<PublicFormPage form={form} schema={schema} origin={origin} values={values} locale={new URL(c.req.url).searchParams.get("lang") ?? undefined} trust={trust} turnstileSiteKey={c.env.TURNSTILE_SITE_KEY} />);
 });
 
 /* ---------- auth ---------- */
@@ -1298,20 +1443,95 @@ app.get("/admin/logout", (c) => {
   return c.redirect("/admin/login");
 });
 
+/* ---------- self-serve registration ----------
+   Off unless the operator opts in. Turning it on by default would open account
+   creation on every existing private install the moment it was upgraded, which is
+   not a decision a version bump gets to make. */
+function signupOpen(env: Bindings): boolean {
+  return String(env.OPEN_SIGNUP ?? "").trim().toLowerCase() === "true";
+}
+
+app.get("/signup", (c) => {
+  if (!signupOpen(c.env)) return c.html(<SignupClosedPage />, 403);
+  return c.html(<SignupPage />);
+});
+
+app.post("/signup", async (c) => {
+  if (!signupOpen(c.env)) return c.html(<SignupClosedPage />, 403);
+  if (sameOriginCheck(c) !== "ok") return c.text("Cross-origin signup rejected.", 403);
+
+  const body = await c.req.parseBody();
+  const workspace = String(body.workspace ?? "").trim();
+  const name = String(body.name ?? "").trim();
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const password = String(body.password ?? "");
+  const values = { workspace, name, email };
+  const reject = (error: string, status: ContentfulStatusCode = 400) =>
+    c.html(<SignupPage error={error} values={values} />, status);
+
+  if (workspace.length < 2 || workspace.length > 80) return reject("Give your workspace a name of 2 to 80 characters.");
+  if (name.length < 2 || name.length > 80) return reject("Enter your name.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reject("Enter a valid email address.");
+  if (password.length < 10) return reject("Use a password of at least 10 characters.");
+
+  /* Per-IP, because the expensive part of abuse here is rows in someone else's
+     database, not the request itself. */
+  const limit = await consume(c.env.DB, `signup:${clientIp(c)}`, 5, 60 * 60 * 1000);
+  if (!limit.allowed) return reject("Too many signups from this network. Try again later.", 429);
+
+  if (await getUserByEmail(c.env.DB, email)) {
+    return reject("An account with that email already exists. Sign in instead.", 409);
+  }
+
+  let created;
+  try {
+    created = await createWorkspaceWithOwner(c.env.DB, {
+      workspaceName: workspace,
+      email,
+      name,
+      passwordHash: await hashPassword(password),
+    });
+  } catch (err) {
+    /* users.email is UNIQUE, so the race between the check above and this insert is
+       decided here rather than by who read first. */
+    const message = err instanceof Error ? err.message : String(err);
+    if (/unique|constraint|duplicate/i.test(message)) {
+      return reject("An account with that email already exists. Sign in instead.", 409);
+    }
+    throw err;
+  }
+
+  await audit(c.env.DB, "workspace.created", created.workspaceId, `${email} created ${workspace}`);
+  setSessionCookie(c, await makeUserSessionToken(created.user.id, created.workspaceId, c.env.SESSION_SECRET));
+  return c.redirect("/admin?msg=Workspace+created");
+});
+
 app.get("/invite/:token", async (c) => {
   const invite = await getInvitationByHash(c.env.DB, await sha256Hex(c.req.param("token")));
-  if (!invite) return c.text("This invitation is invalid or expired.", 410);
-  return c.html(<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Join FormRelay</title><style dangerouslySetInnerHTML={{ __html: CSS }} /></head><body style="font-family:system-ui;max-width:460px;margin:12vh auto;padding:24px"><h1>Join FormRelay</h1><p>Accept the invitation for <strong>{invite.email}</strong> as an <strong>{invite.role}</strong>.</p><form method="post" action={`/invite/${c.req.param("token")}`}><label>Name<input name="name" required style="display:block;width:100%;padding:8px;margin:6px 0 14px" /></label><label>Password<input type="password" name="password" minlength={10} required style="display:block;width:100%;padding:8px;margin:6px 0 14px" /></label><button type="submit">Create account</button></form></body></html>);
+  if (!invite) return publicRefusal(c, 410, INVITE_GONE);
+  return c.html(<InvitePage token={c.req.param("token")} email={invite.email} role={invite.role} />);
 });
 
 app.post("/invite/:token", async (c) => {
   if (sameOriginCheck(c) !== "ok") return c.text("Cross-origin invitation acceptance rejected.", 403);
   const invite = await getInvitationByHash(c.env.DB, await sha256Hex(c.req.param("token")));
-  if (!invite) return c.text("This invitation is invalid or expired.", 410);
+  if (!invite) return publicRefusal(c, 410, INVITE_GONE);
   const body = await c.req.parseBody();
   const name = String(body.name ?? "").trim();
   const password = String(body.password ?? "");
-  if (name.length < 2 || password.length < 10) return c.text("Name and a password of at least 10 characters are required.", 400);
+  // Re-render the form with the name preserved rather than dead-ending on a text page.
+  if (name.length < 2 || password.length < 10) {
+    return c.html(
+      <InvitePage
+        token={c.req.param("token")}
+        email={invite.email}
+        role={invite.role}
+        name={name}
+        error="Enter your name and a password of at least 10 characters."
+      />,
+      400
+    );
+  }
   const user = await acceptInvitation(c.env.DB, invite, name, await hashPassword(password));
   setSessionCookie(c, await makeUserSessionToken(user.id, invite.workspace_id, c.env.SESSION_SECRET));
   return c.redirect("/admin?msg=Invitation+accepted");
@@ -1324,7 +1544,7 @@ app.post("/invite/:token", async (c) => {
  * where an operator replays them once the underlying problem is fixed.
  */
 app.get("/admin/dead-letters", async (c) => {
-  const [rows, stats] = await Promise.all([listDeadLetters(c.env.DB, 100, wsOf(c)), getDashboardStats(c.env.DB)]);
+  const [rows, stats] = await Promise.all([listDeadLetters(c.env.DB, 100, wsOf(c)), getDashboardStats(c.env.DB, wsOf(c))]);
   return c.html(
     <AppShell
       path="/admin/dead-letters"
@@ -1397,7 +1617,7 @@ app.get("/admin/contacts", async (c) => {
     listContacts(c.env.DB, { q, status, page, workspaceId: wsOf(c) }),
     countContacts(c.env.DB, { q, status, workspaceId: wsOf(c) }),
     contactStats(c.env.DB),
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
   ]);
 
   return c.html(
@@ -1423,7 +1643,7 @@ app.get("/admin/contacts/:id", async (c) => {
   if (!contact) return c.notFound();
   const [submissions, dash] = await Promise.all([
     listContactSubmissions(c.env.DB, contact.id),
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
   ]);
   return c.html(
     <ContactDetailPage
@@ -1465,43 +1685,48 @@ app.post("/admin/contacts/:id/note", async (c) => {
  * receipt link they were given at submit time. No account, no login. This is what makes
  * GDPR access/erasure requests self-service instead of a manual task for the form owner.
  */
-function receiptPage(body: string, title = "Your response"): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title></head><body style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:#f7f6f3;color:#37352f"><div style="max-width:640px;margin:0 auto;padding:48px 20px 80px">${body}</div></body></html>`;
+
+/** Stored submission payload -> the label/value pairs a receipt renders. */
+function receiptRows(stored: string): ReceiptRow[] {
+  const values = valuesFromStored(stored);
+  const labels = labelsFromStored(stored);
+  return Object.entries(values).map(([key, value]) => ({ label: labels[key] || key, value }));
 }
+
 
 app.get("/r/:token", async (c) => {
   const submission = await getSubmissionByReceiptHash(c.env.DB, await sha256Hex(c.req.param("token")));
-  if (!submission) {
-    return c.html(receiptPage(`<h1 style="font-size:24px;font-weight:700">Response not found</h1><p style="color:rgba(55,53,47,.65);font-size:14px;margin-top:8px">This link is invalid, or the response has already been deleted.</p>`, "Response not found"), 404);
-  }
+  if (!submission) return publicRefusal(c, 404, RECEIPT_GONE);
   const form = await getForm(c.env.DB, submission.form_id);
-  const raw = await resolveSpilledData(c.env, submission.data);
-  const values = valuesFromStored(raw);
-  const labels = labelsFromStored(raw);
-  const token = c.req.param("token");
+  const stored = await resolveSpilledData(c.env, submission.data);
+  return c.html(
+    <ReceiptPage
+      token={c.req.param("token")}
+      formName={form?.name ?? "a form"}
+      submittedAt={submission.created_at}
+      rows={receiptRows(stored)}
+    />
+  );
+});
 
-  const rows = Object.entries(values)
-    .map(([key, value]) => `<div style="display:flex;gap:16px;padding:10px 0;border-bottom:1px solid rgba(55,53,47,.09)"><div style="width:190px;flex-shrink:0;color:rgba(55,53,47,.65);font-size:13px">${escapeHtml(labels[key] || key)}</div><div style="font-size:14px;white-space:pre-wrap;word-break:break-word">${escapeHtml(value) || "—"}</div></div>`)
-    .join("");
-
-  return c.html(receiptPage(`
-    <h1 style="font-size:32px;font-weight:700;letter-spacing:-.02em">Your response</h1>
-    <p style="color:rgba(55,53,47,.65);font-size:14px;margin-top:8px">Submitted to <strong>${escapeHtml(form?.name ?? "a form")}</strong> on ${new Date(submission.created_at).toUTCString()}.</p>
-    <div style="background:#fff;border:1px solid rgba(55,53,47,.09);border-radius:4px;padding:4px 16px;margin-top:26px">${rows || '<p style="padding:14px 0;color:rgba(55,53,47,.45);font-size:14px">This response has no stored fields.</p>'}</div>
-    <div style="display:flex;gap:10px;margin-top:22px;flex-wrap:wrap">
-      <a href="/r/${escapeHtml(token)}/export" style="display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid rgba(55,53,47,.16);border-radius:4px;font-size:14px;color:#37352f;text-decoration:none">Download a copy (JSON)</a>
-      <form method="post" action="/r/${escapeHtml(token)}/erase" data-confirm="Permanently delete your response? This cannot be undone." style="margin:0">
-        <button type="submit" style="height:32px;padding:0 12px;border:1px solid rgba(55,53,47,.16);border-radius:4px;background:#fff;font:inherit;font-size:14px;color:#c4453d;cursor:pointer">Delete my response</button>
-      </form>
-    </div>
-    <p style="color:rgba(55,53,47,.45);font-size:12px;margin-top:26px;line-height:1.6">Anyone with this link can view and delete this response, so treat it like a password. Deleting erases your answers permanently; the form owner keeps only a record that a response existed here.</p>
-    <script src="/assets/guards.js" defer></script>
-  `));
+app.get("/r/:token/print", async (c) => {
+  const submission = await getSubmissionByReceiptHash(c.env.DB, await sha256Hex(c.req.param("token")));
+  if (!submission) return publicRefusal(c, 404, RECEIPT_GONE);
+  const form = await getForm(c.env.DB, submission.form_id);
+  const stored = await resolveSpilledData(c.env, submission.data);
+  return c.html(
+    <ReceiptPrintPage
+      token={c.req.param("token")}
+      formName={form?.name ?? "Response"}
+      submittedAt={submission.created_at}
+      rows={receiptRows(stored)}
+    />
+  );
 });
 
 app.get("/r/:token/export", async (c) => {
   const submission = await getSubmissionByReceiptHash(c.env.DB, await sha256Hex(c.req.param("token")));
-  if (!submission) return c.text("This link is invalid, or the response has already been deleted.", 404);
+  if (!submission) return publicRefusal(c, 404, RECEIPT_GONE);
   const raw = await resolveSpilledData(c.env, submission.data);
   const values = valuesFromStored(raw);
   const labels = labelsFromStored(raw);
@@ -1519,9 +1744,16 @@ app.post("/r/:token/erase", async (c) => {
   if (sameOriginCheck(c) !== "ok") return c.text("Cross-origin erasure request rejected.", 403);
   const token = c.req.param("token");
   const erased = await eraseSubmissionByReceipt(c.env.DB, await sha256Hex(token));
-  if (!erased) return c.text("This link is invalid, or the response has already been deleted.", 404);
+  if (!erased) return publicRefusal(c, 404, RECEIPT_GONE);
   await audit(c.env.DB, "response.erased.by_respondent", token.slice(0, 6), "respondent erased their own response");
-  return c.html(receiptPage(`<h1 style="font-size:32px;font-weight:700;letter-spacing:-.02em">Response deleted</h1><p style="color:rgba(55,53,47,.65);font-size:14px;margin-top:8px">Your answers have been permanently erased. This link no longer works.</p>`, "Response deleted"));
+  return c.html(
+    <NoticePage
+      title="Response deleted"
+      tone="success"
+      body="Your answers have been permanently erased. This link no longer works."
+      fine="The form owner keeps only a record that a response existed, with none of its content."
+    />
+  );
 });
 
 /* ---------- admin auth gate ---------- */
@@ -1567,13 +1799,14 @@ function wsOf(c: { get: (k: "workspaceId") => string | undefined }): string {
 
 app.get("/admin", async (c) => {
   const [stats, forms, recent, sparkline] = await Promise.all([
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
     listFormsWithStats(c.env.DB, undefined, wsOf(c)),
-    recentSubmissions(c.env.DB, 8),
+    recentSubmissions(c.env.DB, 8, wsOf(c)),
     getDashboardAnalytics(c.env.DB),
   ]);
   return c.html(
     <HomePage
+      origin={originOf(c.req.url)}
       path={new URL(c.req.url).pathname}
       stats={stats}
       forms={forms}
@@ -1586,6 +1819,38 @@ app.get("/admin", async (c) => {
 });
 
 app.get("/dashboard", (c) => c.redirect("/admin"));
+
+/** Minimal load-balancer and uptime probe. It intentionally exposes capability
+ * status, never secret values or database contents. */
+app.get("/health", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    return c.json({ ok: true, status: "healthy", service: "formrelay", database: "ready", storage: c.env.FILES ? "r2" : "disabled", email: selectProvider(c.env) ? "configured" : "not_configured" });
+  } catch {
+    return c.json({ ok: false, status: "degraded", service: "formrelay", database: "unavailable" }, 503);
+  }
+});
+
+app.get("/ready", async (c) => {
+  try {
+    await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    return c.json({ ok: true, status: "ready" });
+  } catch {
+    return c.json({ ok: false, status: "not_ready" }, 503);
+  }
+});
+
+app.get("/admin/search", async (c) => {
+  const query = new URL(c.req.url).searchParams.get("q")?.trim().slice(0, 120) ?? "";
+  const workspaceId = wsOf(c);
+  const [forms, contacts, submissions, stats] = await Promise.all([
+    query ? listFormsWithStats(c.env.DB, query, workspaceId) : Promise.resolve([]),
+    query ? listContacts(c.env.DB, { q: query, page: 1, workspaceId }) : Promise.resolve([]),
+    query ? searchSubmissions(c.env.DB, query, workspaceId) : Promise.resolve([]),
+    getDashboardStats(c.env.DB, wsOf(c)),
+  ]);
+  return c.html(<SearchPage path="/admin/search" query={query} forms={forms} contacts={contacts} submissions={submissions} toastMsg={msgFrom(c)} commands={baseCommands(originOf(c.req.url))} formCount={stats.form_count} submissionCount={stats.submission_count} />);
+});
 
 app.get("/embed.js", (c) => {
   const js = `(function(){function mount(target,src,opts){var host=typeof target==='string'?document.querySelector(target):target;if(!host)throw new Error('FormRelay mount target not found');var frame=document.createElement('iframe');frame.src=src;frame.title=(opts&&opts.title)||'Form';frame.loading='lazy';frame.style.width='100%';frame.style.minHeight=(opts&&opts.minHeight)||'520px';frame.style.border='0';host.appendChild(frame);var onMessage=function(e){if(e.source!==frame.contentWindow||!e.data||String(e.data.type||'').indexOf('formrelay:')!==0)return;if(e.data.type==='formrelay:ready'&&opts&&opts.onReady)opts.onReady(e);if(e.data.type==='formrelay:submitted'&&opts&&opts.onSubmit)opts.onSubmit(e)};window.addEventListener('message',onMessage);return {iframe:frame,destroy:function(){window.removeEventListener('message',onMessage);frame.remove()}}}function popup(src,opts){var overlay=document.createElement('div');overlay.style='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:2147483647;padding:5vh 5vw';var close=document.createElement('button');close.textContent='Close';close.style='position:absolute;right:6vw;top:3vh;z-index:2';var host=document.createElement('div');host.style='height:90vh;background:#fff;border-radius:12px;overflow:hidden';overlay.appendChild(close);overlay.appendChild(host);document.body.appendChild(overlay);var mounted=mount(host,src,opts||{});close.onclick=function(){mounted.destroy();overlay.remove()};return mounted}window.FormRelay={mount:mount,popup:popup}})();`;
@@ -1600,7 +1865,7 @@ app.get("/admin/forms", async (c) => {
   const openNew = url.searchParams.get("new") === "1" && !q;
   const [forms, stats] = await Promise.all([
     q ? listFormsWithStats(c.env.DB, q, wsOf(c)) : listFormsWithStats(c.env.DB, undefined, wsOf(c)),
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
   ]);
   return c.html(
     <FormsPage
@@ -1636,7 +1901,7 @@ app.get("/admin/forms/:id/build", async (c) => {
   const parsed = parseSchema(raw);
   const schema = parsed ?? emptySchema();
   const editId = url.searchParams.get("edit") ?? undefined;
-  const stats = await getDashboardStats(c.env.DB);
+  const stats = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <BuilderPage
       form={form}
@@ -1655,8 +1920,51 @@ app.get("/admin/forms/:id/health", async (c) => {
   const form = await getFormInWorkspace(c.env.DB, c.req.param("id"), wsOf(c));
   if (!form) return c.notFound();
   const items = checkFormHealth(form, !!selectProvider(c.env));
-  const tone = items.some((item) => item.level === "error") ? "error" : items.some((item) => item.level === "warning") ? "warning" : "ok";
-  return c.html(<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Health · {form.name}</title><style dangerouslySetInnerHTML={{ __html: CSS }} /></head><body style="font-family:system-ui;max-width:720px;margin:40px auto;padding:0 20px"><p><a href={`/admin/forms/${form.id}/build`}>← Back to builder</a></p><h1>Form health</h1><p>{form.name} · <strong>{tone}</strong></p><ul>{items.map((item) => <li style={`margin:8px 0;color:${item.level === "error" ? "#b42318" : item.level === "warning" ? "#9a6700" : "#18794e"}`}>{item.level.toUpperCase()}: {item.message}</li>)}</ul></body></html>);
+  const errors = items.filter((item) => item.level === "error").length;
+  const warnings = items.filter((item) => item.level === "warning").length;
+  const tone = errors ? "danger" : warnings ? "warning" : "success";
+  const summary = errors
+    ? `${errors} ${errors === 1 ? "problem" : "problems"} to fix before this form is dependable.`
+    : warnings
+      ? `${warnings} ${warnings === 1 ? "thing" : "things"} worth a look. Nothing is broken.`
+      : "Everything checks out.";
+
+  return c.html(
+    <AppShell
+      path={`/admin/forms/${form.id}`}
+      crumbs={[{ label: "Forms", href: "/admin/forms" }, { label: form.name, href: `/admin/forms/${form.id}` }, { label: "Health" }]}
+      commands={baseCommands(originOf(c.req.url))}
+      formCount={0}
+      submissionCount={0}
+    >
+      <PageHead
+        title="Form health"
+        sub={summary}
+        actions={<Button href={`/admin/forms/${form.id}/build`}>Open builder</Button>}
+      />
+      <div class="card" style="max-width:760px">
+        {items.length ? (
+          items.map((item) => (
+            <div class="list-item" style="align-items:flex-start">
+              <div style="width:96px;flex-shrink:0">
+                <span class={`badge ${item.level === "error" ? "badge-danger" : item.level === "warning" ? "badge-warning" : "badge-success"}`}>
+                  {item.level === "error" ? "Problem" : item.level === "warning" ? "Check" : "Pass"}
+                </span>
+              </div>
+              <div style="min-width:0"><div class="cell-main">{item.message}</div></div>
+            </div>
+          ))
+        ) : (
+          <div class="card-b"><p class="small muted">No checks returned for this form.</p></div>
+        )}
+      </div>
+      <p class="small muted mt16" style="max-width:760px">
+        {tone === "success"
+          ? "Re-run this after each publish — checks read the live schema, not the draft."
+          : "Checks read the live published schema. Publishing again re-runs them."}
+      </p>
+    </AppShell>
+  );
 });
 
 /* Insights: the "why not" half of analytics. Reads the published schema so the funnel
@@ -1702,7 +2010,7 @@ app.get("/admin/forms/:id/insights", async (c) => {
     .map((block) => ({ block, slices: answerDistribution(block, respondents) }))
     .filter((d) => d.slices.length > 0);
 
-  const dash = await getDashboardStats(c.env.DB);
+  const dash = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <InsightsPage
       path={new URL(c.req.url).pathname}
@@ -1723,8 +2031,60 @@ app.get("/admin/forms/:id/insights", async (c) => {
 app.get("/admin/forms/:id/versions", async (c) => {
   const form = await getFormInWorkspace(c.env.DB, c.req.param("id"), wsOf(c));
   if (!form) return c.notFound();
-  const versions = await listFormVersions(c.env.DB, form.id, 50);
-  return c.html(<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Version history · {form.name}</title><style dangerouslySetInnerHTML={{ __html: CSS }} /></head><body style="font-family:system-ui;max-width:820px;margin:40px auto;padding:0 20px"><p><a href={`/admin/forms/${form.id}/build`}>← Back to builder</a></p><h1>Version history</h1><p class="muted">Saved schema snapshots for {form.name}. Restoring a version replaces the current draft and published copy.</p>{versions.length ? <div class="card card-b">{versions.map((version) => <div class="kv" style="align-items:center"><div><strong>Version {version.id}</strong><div class="muted small">{new Date(version.created_at).toISOString()} · {version.created_by}</div></div><form method="post" action={`/admin/forms/${form.id}/versions/${version.id}/restore`} data-confirm="Restore this version?"><button class="btn btn-secondary btn-sm" type="submit">Restore</button></form></div>)}</div> : <p>No snapshots yet. Saving the builder will create the first snapshot.</p>}<script src="/assets/guards.js" defer /></body></html>);
+  const versions = await listFormVersions(c.env.DB, form.id);
+
+  return c.html(
+    <AppShell
+      path={`/admin/forms/${form.id}`}
+      crumbs={[{ label: "Forms", href: "/admin/forms" }, { label: form.name, href: `/admin/forms/${form.id}` }, { label: "Versions" }]}
+      commands={baseCommands(originOf(c.req.url))}
+      toastMsg={msgFrom(c)}
+      formCount={0}
+      submissionCount={0}
+    >
+      <PageHead
+        title="Version history"
+        sub="Saved schema snapshots. Restoring a version replaces the current draft and published copy."
+        actions={<Button href={`/admin/forms/${form.id}/build`}>Open builder</Button>}
+      />
+      {versions.length ? (
+        <div class="card" style="max-width:760px">
+          {versions.map((version, index) => (
+            <div class="list-item" style="align-items:center">
+              <div style="min-width:0;flex:1">
+                <div class="cell-main">
+                  Version {version.id}
+                  {index === 0 ? <span class="badge badge-success" style="margin-left:8px">Latest</span> : null}
+                </div>
+                <div class="cell-sub">{fmtDateTime(version.created_at)} · {version.created_by}</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0">
+                {versions[index + 1] ? (
+                  <Button size="sm" href={`/admin/forms/${form.id}/versions/${versions[index + 1]!.id}/compare/${version.id}`}>
+                    Compare
+                  </Button>
+                ) : null}
+                <form method="post" action={`/admin/forms/${form.id}/versions/${version.id}/restore`} data-confirm="Restore this version? The current draft and published copy are replaced.">
+                  <button class="btn btn-secondary btn-sm" type="submit">Restore</button>
+                </form>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div class="card" style="max-width:760px">
+          <div class="card-b">
+            <EmptyState
+              icon={<IconClock size={20} />}
+              title="No snapshots yet"
+              desc="Saving the builder creates the first snapshot. From then on you can compare any two versions and roll back."
+              actions={<Button variant="primary" href={`/admin/forms/${form.id}/build`}>Open builder</Button>}
+            />
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
 });
 
 app.get("/admin/forms/:id/trust", async (c) => {
@@ -2123,7 +2483,7 @@ app.get("/admin/forms/:id", async (c) => {
     listSubmissionsForForm(c.env.DB, form.id, { page: subsPage }),
     countSubmissionsForForm(c.env.DB, form.id),
     listWebhooks(c.env.DB, form.id, wsOf(c)),
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
     tab === "analytics" ? getAnalytics(c.env.DB, form.id) : Promise.resolve(null),
   ]);
   return c.html(
@@ -2289,11 +2649,11 @@ app.get("/admin/submissions", async (c) => {
   const spamOnly = url.searchParams.get("spam") === "1";
   const page = parsePage(url.searchParams.get("page"));
   const [subs, total, forms] = await Promise.all([
-    listSubmissions(c.env.DB, { formId, spamOnly, page }),
-    countSubmissions(c.env.DB, { formId, spamOnly }),
+    listSubmissions(c.env.DB, { formId, spamOnly, page, workspaceId: wsOf(c) }),
+    countSubmissions(c.env.DB, { formId, spamOnly, workspaceId: wsOf(c) }),
     listForms(c.env.DB, wsOf(c)),
   ]);
-  const stats = await getDashboardStats(c.env.DB);
+  const stats = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <InboxPage
       path={url.pathname}
@@ -2357,7 +2717,7 @@ app.get("/admin/submissions/:id", async (c) => {
 
   const views = await listResponseViews(c.env.DB, sub.id, 10);
   const timeline = await listEvents(c.env.DB, sub.id);
-  const stats = await getDashboardStats(c.env.DB);
+  const stats = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <SubmissionDetailPage
       path={url.pathname}
@@ -2433,7 +2793,7 @@ app.get("/admin/webhooks", async (c) => {
   const [hooks, forms, stats] = await Promise.all([
     listWebhooks(c.env.DB, undefined, wsOf(c)),
     listForms(c.env.DB, wsOf(c)),
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
   ]);
   const lastMap = new Map<string, { at: number; ok: boolean }>();
   for (const h of hooks) {
@@ -2477,7 +2837,7 @@ app.get("/admin/webhooks/:id", async (c) => {
   const hook = await getWebhook(c.env.DB, c.req.param("id"));
   if (!hook) return c.notFound();
   const deliveries = await listDeliveries(c.env.DB, hook.id);
-  const stats = await getDashboardStats(c.env.DB);
+  const stats = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <WebhookDetailPage
       path={url.pathname}
@@ -2522,7 +2882,7 @@ app.post("/admin/webhooks/:id/rotate-secret", async (c) => {
 /* ---------- workflows / files ---------- */
 
 app.get("/admin/workflows", async (c) => {
-  const [stats, workflows, forms] = await Promise.all([getDashboardStats(c.env.DB), listWorkflows(c.env.DB), listForms(c.env.DB, wsOf(c))]);
+  const [stats, workflows, forms] = await Promise.all([getDashboardStats(c.env.DB, wsOf(c)), listWorkflows(c.env.DB), listForms(c.env.DB, wsOf(c))]);
   const runPairs = await Promise.all(workflows.map(async (workflow) => [workflow.id, await listWorkflowRuns(c.env.DB, workflow.id)] as const));
   return c.html(<WorkflowsPage path="/admin/workflows" workflows={workflows} forms={forms} runs={Object.fromEntries(runPairs)} toastMsg={msgFrom(c)} commands={baseCommands(originOf(c.req.url))} formCount={stats.form_count} submissionCount={stats.submission_count} />);
 });
@@ -2572,7 +2932,7 @@ app.post("/admin/workflows/:id/replay", async (c) => {
 });
 
 app.get("/admin/notifications", async (c) => {
-  const [stats, notifications] = await Promise.all([getDashboardStats(c.env.DB), listNotifications(c.env.DB)]);
+  const [stats, notifications] = await Promise.all([getDashboardStats(c.env.DB, wsOf(c)), listNotifications(c.env.DB)]);
   return c.html(<AppShell path="/admin/notifications" crumbs={[{ label: "Notifications" }]} toastMsg={msgFrom(c)} commands={baseCommands(originOf(c.req.url))} formCount={stats.form_count} submissionCount={stats.submission_count}><PageHead title="Notifications" sub="Submission and automation events from this workspace." actions={<form method="post" action="/admin/notifications/read"><Button variant="secondary" type="submit">Mark all read</Button></form>} /><div class="card" style="max-width:820px">{notifications.length ? notifications.map((notification) => <div class="list-item" style={notification.read_at ? "opacity:.62" : ""}><div><div class="cell-main">{notification.title}</div><div class="cell-sub">{notification.detail}</div></div><div class="small muted">{new Date(notification.created_at).toISOString()}</div></div>) : <div class="card-b"><p class="t2 small">No notifications yet.</p></div>}</div></AppShell>);
 });
 
@@ -2588,7 +2948,7 @@ app.get("/admin/files", async (c) => {
     countFiles(c.env.DB, { workspaceId: wsOf(c) }),
     totalStorage(c.env.DB),
   ]);
-  const stats = await getDashboardStats(c.env.DB);
+  const stats = await getDashboardStats(c.env.DB, wsOf(c));
   return c.html(
     <FilesPage
       path="/admin/files"
@@ -2644,7 +3004,7 @@ app.get("/admin/settings", async (c) => {
   const newRecoveryCodes = (url.searchParams.get("codes") ?? "").split(",").map((code) => code.trim()).filter(Boolean);
 
   const [stats, forms, retentionDays, apiKeys, members, allowedDomains] = await Promise.all([
-    getDashboardStats(c.env.DB),
+    getDashboardStats(c.env.DB, wsOf(c)),
     listForms(c.env.DB, wsOf(c)),
     getSetting(c.env.DB, "retention_days"),
     listApiKeys(c.env.DB),
@@ -2958,20 +3318,31 @@ app.onError(async (err, c) => {
   // Operators need the config hint; everyone else gets a generic message, since the
   // error text can carry query fragments and database detail.
   if (problem) {
-    return c.text(
-      `Server misconfigured: ${problem}. Set it with \`npx wrangler secret put SESSION_SECRET\` and redeploy.`,
-      500
-    );
+    return publicRefusal(c, 500, {
+      title: "Server misconfigured",
+      body: `${problem}.`,
+      tone: "danger",
+      fine: "Set it with `npx wrangler secret put SESSION_SECRET` and redeploy.",
+    });
   }
-  return c.text("Something went wrong on our end. The error has been logged.", 500);
+  return publicRefusal(c, 500, {
+    title: "Something went wrong",
+    body: "Something went wrong on our end. The error has been logged.",
+    tone: "danger",
+    action: { label: "Back to home", href: "/" },
+  });
 });
 
 app.notFound((c) => {
   const path = new URL(c.req.url).pathname;
-  if (path.startsWith("/admin")) {
-    return c.text("Not found — check the URL or use the sidebar navigation.", 404);
-  }
-  return c.text("Not found", 404);
+  const inAdmin = path.startsWith("/admin");
+  return publicRefusal(c, 404, {
+    title: "Page not found",
+    body: inAdmin
+      ? "Not found — check the URL or use the sidebar navigation."
+      : "That page does not exist, or it has moved.",
+    action: inAdmin ? { label: "Back to dashboard", href: "/admin" } : { label: "Back to home", href: "/" },
+  });
 });
 
 /* ---------- scheduled work ----------

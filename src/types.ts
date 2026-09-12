@@ -39,6 +39,8 @@ export type Bindings = {
   WORKSPACE_NAME?: string;
   FILES?: R2Bucket;
   PREFILL_SECRET?: string;
+  /** "true" opens self-serve registration at /signup. Anything else keeps it closed. */
+  OPEN_SIGNUP?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   AI_API_KEY?: string;

@@ -309,3 +309,85 @@ test('an R2 object is removed when its file metadata write fails', async () => {
   assert.equal(uploaded.length, 1);
   assert.deepEqual(deleted, [uploaded[0].key]);
 });
+
+/* ---------------------------------------------------------------------------
+ * Submissions and dashboard counts.
+ *
+ * These are regression tests for a real cross-tenant leak: `submissions` has no
+ * workspace_id of its own, and the queries behind the home dashboard and the inbox
+ * scoped on nothing at all. A freshly created workspace saw the previous tenant's
+ * form count, submission count, and the sender names and email addresses on its
+ * "recent submissions" table.
+ *
+ * The assertions are on the emitted SQL rather than on rows, for the same reason the
+ * fake above is literal: the failure mode is a missing predicate, so a query that
+ * stops mentioning the workspace has to fail here even if a row-level fake would
+ * happen to return the right answer.
+ * ------------------------------------------------------------------------- */
+
+function recordingDb(result = { n: 0 }) {
+  const seen = [];
+  return {
+    seen,
+    prepare(sql) {
+      seen.push(sql.replace(/\s+/g, ' ').trim());
+      return {
+        bind(...args) {
+          seen[seen.length - 1] += ' -- binds:' + JSON.stringify(args);
+          return { async first() { return result; }, async all() { return { results: [] }; } };
+        },
+        async first() { return result; },
+        async all() { return { results: [] }; },
+      };
+    },
+  };
+}
+
+test('dashboard counts are scoped to one workspace', async () => {
+  const { getDashboardStats } = require('../.test-build/db.js');
+  const db = recordingDb({ n: 7 });
+  await getDashboardStats(db, 'ws_a');
+
+  assert.equal(db.seen.length, 3, 'forms, submissions, and month counts');
+  for (const sql of db.seen) {
+    assert.match(sql, /workspace_id = \?/, `unscoped count: ${sql}`);
+    assert.match(sql, /"ws_a"/, `workspace not bound: ${sql}`);
+  }
+  // Submissions have no workspace column, so they must reach it through their form.
+  const submissionCounts = db.seen.filter((s) => /FROM submissions/.test(s));
+  assert.equal(submissionCounts.length, 2);
+  for (const sql of submissionCounts) {
+    assert.match(sql, /JOIN forms/, `submission count must join forms: ${sql}`);
+  }
+});
+
+test('the submission list and its count filter on the owning form workspace', async () => {
+  const { listSubmissions, countSubmissions } = require('../.test-build/db.js');
+
+  const listDb = recordingDb();
+  await listSubmissions(listDb, { limit: 8, workspaceId: 'ws_a' });
+  assert.match(listDb.seen[0], /f\.workspace_id = \?/);
+  assert.match(listDb.seen[0], /"ws_a"/);
+
+  const countDb = recordingDb({ n: 0 });
+  await countSubmissions(countDb, { workspaceId: 'ws_a' });
+  assert.match(countDb.seen[0], /f\.workspace_id = \?/);
+  assert.match(countDb.seen[0], /JOIN forms/, 'the count needs the join for the predicate to resolve');
+});
+
+test('recent submissions on the home dashboard carry the workspace through', async () => {
+  const { recentSubmissions } = require('../.test-build/db.js');
+  const db = recordingDb();
+  await recentSubmissions(db, 8, 'ws_a');
+  assert.match(db.seen[0], /f\.workspace_id = \?/);
+  assert.match(db.seen[0], /"ws_a"/);
+});
+
+test('a submission whose form was deleted belongs to no workspace', async () => {
+  const { listSubmissions } = require('../.test-build/db.js');
+  const db = recordingDb();
+  await listSubmissions(db, { workspaceId: 'ws_a' });
+  // Predicating on the joined row is what excludes orphans; asserted so a future
+  // change to a plain LEFT JOIN without the predicate fails here.
+  assert.match(db.seen[0], /LEFT JOIN forms f ON f\.id = s\.form_id[\s\S]*f\.workspace_id = \?/);
+});

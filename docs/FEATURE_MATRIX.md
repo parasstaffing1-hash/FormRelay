@@ -23,9 +23,9 @@ Legend — **DONE** = UI works + backend works + data persists + errors handled 
 | Dark mode | DONE | 5 | Notion | — | P1 | — | manual |
 | R2 file uploads (storage + meter + download/delete) | DONE | 4 | Formstack | — | P0 | R2 binding | smoke ✅ |
 | Auth: password session (HMAC cookie 7d) | DONE | 4 | — | — | P0 | — | smoke ✅ |
-| **Visual form builder (draft/publish)** | DONE | 4 | Tally/Typeform | field-type coverage | P0 | schema, blocks | smoke ✅ |
-| Public form renderer (schema-driven) | DONE | 4 | Typeform/Tally | advanced field types | P0 | schema | smoke ✅ |
-| Server-side field validation (as renderer) | DONE | 4 | Typeform | client-side parity | P0 | blocks | smoke ✅ |
+| **Visual form builder (draft/publish)** | DONE | 5 | Tally/Typeform | deeper accessibility scan | P0 | schema, blocks | smoke ✅ |
+| Public form renderer (schema-driven) | DONE | 5 | Typeform/Tally | repeating sections, richer advanced field types | P0 | schema | smoke ✅ |
+| Server-side field validation (as renderer) | DONE | 4 | Typeform | client-side parity for all advanced fields | P0 | blocks | smoke ✅ |
 | Form versioning (draft vs published snapshot) | DONE | 3 | Typeform | version history UI | P1 | schema | smoke ✅ |
 | **Analytics per form** (30d bars, views, completion/spam rate, referrers) | DONE | 5 | Tally | cohort filters and exportable funnels | P1 | db agg, form_events | typecheck ✅ |
 | Home 14-day sparkline | DONE | 3 | Jotform | — | P1 | db agg | smoke ✅ |
@@ -38,9 +38,9 @@ Legend — **DONE** = UI works + backend works + data persists + errors handled 
 | Webhook HMAC secret rotation / reveal | PARTIAL | 3 | Formspree | — | P2 | — | manual |
 | Workspace multi-tenant (members/roles) | PARTIAL | 4 | Typeform | forms and the submission detail are workspace-scoped; contacts, files, webhooks and dead-letter listings are not | P1 | users/memberships | unit ✅ |
 | Invitations | DONE | 4 | Typeform | email delivery and invite revocation UI | P1 | memberships | smoke ✅ |
-| Conditional logic engine | PARTIAL | 3 | Typeform | multi-condition UI, richer validation | P1 | schema v2 | smoke ✅ |
-| Logic simulator / map view | NOT IMPLEMENTED | — | Typeform | — | P2 | logic | — |
-| Calculations & variables | PARTIAL | 3 | Fillout | client recalculation and richer types | P1 | schema v2 | typecheck ✅ |
+| Conditional logic engine | DONE | 5 | Typeform | richer page skipping and disqualified analytics | P1 | schema v2 | smoke ✅ |
+| Logic simulator / map view | DONE | 4 | Typeform | visual map view | P2 | logic | builder ✅ |
+| Calculations & variables | PARTIAL | 4 | Fillout | richer types and formula preview | P1 | schema v2 | typecheck ✅ |
 | Answer piping (`{{value}}`) | DONE | 3 | Typeform | — | P1 | schema v2 | smoke ✅ |
 | Multi-page / page-break forms | DONE | 3 | Typeform | — | P1 | schema v2 | smoke ✅ |
 | Conversational (one-question-at-a-time) | DONE | 4 | Typeform | keyboard-focused next-step validation | P1 | schema v2 | typecheck ✅ |
@@ -51,11 +51,11 @@ Legend — **DONE** = UI works + backend works + data persists + errors handled 
 | Repeating sections / subforms | NOT IMPLEMENTED | — | Jotform | — | P2 | schema v2 | — |
 | Skip logic / disqualification | PARTIAL | 4 | Typeform | richer page skipping and disqualified analytics | P1 | logic | typecheck ✅ |
 | Custom themes / branding | DONE | 3 | Tally | font selector and hosted asset picker | P1 | schema | smoke ✅ |
-| Multilingual forms (no clone) | NOT IMPLEMENTED | — | Typeform | translation layer over IDs | P2 | schema v2 | — |
+| Multilingual forms (no clone) | DONE | 4 | Typeform | import/export translation catalogs | P2 | schema v2 | builder/public ✅ |
 | Randomization / question pools | NOT IMPLEMENTED | — | SurveyMonkey | — | P2 | schema v2 | — |
-| Quizzes & scoring | NOT IMPLEMENTED | — | Typeform | points + outcomes | P2 | calc | — |
+| Quizzes & scoring | DONE | 4 | Typeform | question banks and per-answer feedback | P2 | calc | unit + HTTP ✅ |
 | Payments (Stripe-style provider) | NOT IMPLEMENTED | — | Jotform | provider abstraction | P1 | — | — |
-| E-signatures | NOT IMPLEMENTED | — | Cognito | — | P2 | — | — |
+| E-signatures | PARTIAL | 4 | Cognito | signing audit/certificate workflow | P2 | schema v2 | typecheck ✅ |
 | Appointments / booking fields | NOT IMPLEMENTED | — | Jotform | availability + calendars | P2 | — | — |
 | Workflows automation engine | DONE | 4 | Jotform | multi-step visual editor and durable queued jobs | P1 | schema v2 | typecheck ✅ |
 | Approvals | NOT IMPLEMENTED | — | Formstack | — | P2 | workflow | — |
@@ -64,9 +64,9 @@ Legend — **DONE** = UI works + backend works + data persists + errors handled 
 | Custom domains | NOT IMPLEMENTED | — | Typeform | hostname→form map | P2 | — | — |
 | Form sharing/public URL + slug | DONE | 4 | Tally | — | P1 | schema | smoke ✅ |
 | QR codes, closed dates, submission limits | PARTIAL | 3 | Typeform | QR rendering | P2 | schema | smoke ✅ |
-| PDF / document generation | NOT IMPLEMENTED | — | Formstack | template engine | P2 | — | — |
+| PDF / document generation | PARTIAL | 3 | Formstack | template engine and server-generated PDF | P2 | — | print route ✅ |
 | XLSX / JSON export | PARTIAL | 4 | Jotform | XLSX export and streamed large exports | P2 | — | typecheck ✅ |
-| Global search (forms/subs) | PARTIAL | 2 | Jotform | form name search only | P1 | — | partial |
+| Global search (forms/subs/contacts) | DONE | 4 | Jotform | pagination and saved search filters | P1 | — | typecheck ✅ |
 | Add-custom tags / notes / status on responses | DONE | 4 | Jotform | saved views and bulk editing | P2 | schema | typecheck ✅ |
 | Saved views / bulk select / bulk actions | PARTIAL | 5 | Jotform | persisted saved views and cross-page bulk selection | P2 | submissions | typecheck ✅ |
 | Response editing | PARTIAL | 4 | Jotform | field-value editing with full revision snapshots | P2 | schema | typecheck ✅ |
@@ -74,7 +74,7 @@ Legend — **DONE** = UI works + backend works + data persists + errors handled 
 | Notifications center (in-app) | DONE | 4 | Jotform | per-user notification preferences | P2 | notifications | smoke ✅ |
 | Version history restore | DONE | 5 | Typeform | diff view and named releases | P2 | form_versions | typecheck ✅ |
 | AI features (prompt→form, suggestions) | NOT IMPLEMENTED | — | Fillout | provider-agnostic AI | P2 | — | — |
-| Offline collection (PWA) | NOT IMPLEMENTED | — | — | — | P2 | — | — |
+| Offline collection (PWA) | PARTIAL | 2 | — | IndexedDB queue and conflict-safe sync | P2 | schema | typecheck ✅ |
 | Rate limit (API keys) | DONE | 3 | — | — | P2 | rate_counters (D1) | unit ✅ |
 | **Proof-of-work spam gate** (no CAPTCHA, no third party) | DONE | 4 | *none* | worker-thread solver for big difficulties | P1 | — | unit + smoke |
 | **Anonymous-but-unique** (blinded identity) | DONE | 4 | *none* | — | P1 | schema | unit + smoke |

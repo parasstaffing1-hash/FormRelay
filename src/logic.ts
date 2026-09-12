@@ -38,6 +38,12 @@ function asNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+function arithmeticNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) return 0;
+  const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function resolveSource(source: LogicSource, key: string, ctx: LogicContext): unknown {
   if (source === "answer") return ctx.answers[key];
   if (source === "var") return ctx.variables[key];
@@ -174,6 +180,61 @@ export function resolveVariables(definitions: FormVariable[], answers: Record<st
   return resolved;
 }
 
+/**
+ * Recomputes calculated answer blocks on the server. Browser values are only a
+ * convenience for live previews; the submitted value is replaced here before
+ * validation and persistence so a respondent cannot tamper with totals.
+ */
+export function resolveCalculatedAnswers(schema: FormSchemaV2, answers: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...answers };
+  const variables = resolveVariables(schema.variables, out);
+  for (let pass = 0; pass < schema.blocks.length + 1; pass += 1) {
+    let changed = false;
+    const scope = { ...out, ...variables };
+    for (const block of schema.blocks) {
+      if (!block.calculation || ["heading", "paragraph", "divider", "page", "file", "signature"].includes(block.type)) continue;
+      const value = evaluateExpression(block.calculation, scope);
+      if (value !== undefined && String(out[block.id] ?? "") !== String(value)) {
+        out[block.id] = value;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return out;
+}
+
+export type QuizScore = {
+  score: number;
+  max: number;
+  percentage: number;
+  passed: boolean;
+  answered: number;
+  graded: number;
+};
+
+/**
+ * Grades configured quiz blocks on the server. Correct answers are never trusted
+ * from the browser; only the published schema supplies the answer key.
+ */
+export function scoreQuiz(schema: FormSchemaV2, answers: Record<string, unknown>): QuizScore | null {
+  if (schema.settings.quizEnabled !== true) return null;
+  const graded = schema.blocks.filter((block) => Number(block.points ?? 0) > 0 && block.correctAnswer !== undefined);
+  const max = graded.reduce((total, block) => total + Math.max(0, Number(block.points ?? 0)), 0);
+  let score = 0;
+  let answered = 0;
+  for (const block of graded) {
+    const actual = answers[block.id];
+    if (actual !== undefined && actual !== null && (Array.isArray(actual) ? actual.length > 0 : String(actual).trim() !== "")) answered += 1;
+    const expected = Array.isArray(block.correctAnswer) ? block.correctAnswer.map((value) => String(value).trim().toLowerCase()).sort() : [String(block.correctAnswer).trim().toLowerCase()];
+    const received = (Array.isArray(actual) ? actual : [actual]).map((value) => String(value ?? "").trim().toLowerCase()).filter(Boolean).sort();
+    if (expected.length === received.length && expected.every((value, index) => value === received[index])) score += Math.max(0, Number(block.points ?? 0));
+  }
+  const percentage = max > 0 ? Math.round((score / max) * 10000) / 100 : 0;
+  const threshold = Math.max(0, Math.min(100, Number(schema.settings.quizPassThreshold ?? 0)));
+  return { score, max, percentage, passed: max === 0 ? true : percentage >= threshold, answered, graded: graded.length };
+}
+
 export function evaluateExpression(expression: string, variables: Record<string, unknown>): unknown {
   const tokens = tokenize(expression);
   if (!tokens || tokens.length === 0) return undefined;
@@ -205,8 +266,10 @@ export function evaluateExpression(expression: string, variables: Record<string,
       const op = tokens[index].value;
       index += 1;
       const right = parsePrimary();
-      if (typeof left !== "number" || typeof right !== "number") return undefined;
-      left = op === "*" ? left * right : right === 0 ? undefined : left / right;
+      const leftNumber = arithmeticNumber(left);
+      const rightNumber = arithmeticNumber(right);
+      if (leftNumber === undefined || rightNumber === undefined) return undefined;
+      left = op === "*" ? leftNumber * rightNumber : rightNumber === 0 ? undefined : leftNumber / rightNumber;
     }
     return left;
   };
@@ -216,7 +279,9 @@ export function evaluateExpression(expression: string, variables: Record<string,
       const op = tokens[index].value;
       index += 1;
       const right = parseMultiplicative();
-      if (typeof left === "number" && typeof right === "number") left = op === "+" ? left + right : left - right;
+      const leftNumber = arithmeticNumber(left);
+      const rightNumber = arithmeticNumber(right);
+      if (leftNumber !== undefined && rightNumber !== undefined) left = op === "+" ? leftNumber + rightNumber : leftNumber - rightNumber;
       else if (op === "+") left = `${asString(left)}${asString(right)}`;
       else return undefined;
     }

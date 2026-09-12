@@ -56,12 +56,40 @@ export const IconSend = make("m22 2-7 20-4-9-9-4 20-7z", '<path d="M22 2 11 13"/
 export const IconRetry = make("M3 12a9 9 0 1 0 3-6.7L3 8", '<path d="M3 3v5h5"/>');
 export const IconMenu = make("M3 6h18M3 12h18M3 18h18");
 export const IconPanelLeft = make("M3 3h18v18H3z", '<path d="M9 3v18"/>');
-export const IconLogo = make("M4 11.5 12 5l8 6.5", '<path d="M6 12.5v5.5h12v-5.5"/><path d="M9.5 15h5"/>');
+
+/** The supplied FormRelay mark, redrawn as a tiny vector so it stays sharp in
+ * navigation, browser chrome, and high-density exports. The white tile is
+ * intentional: it keeps the blue mark legible on both paper and dark surfaces. */
+export function BrandMark({ size = 24, class: cls }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 128 128" class={cls} fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="fr-mark-top" x1="18" y1="18" x2="111" y2="56" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#293fd4" /><stop offset="1" stop-color="#2f8fff" />
+        </linearGradient>
+        <linearGradient id="fr-mark-arrow" x1="20" y1="60" x2="111" y2="68" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#8fc8ff" /><stop offset="1" stop-color="#318dff" />
+        </linearGradient>
+        <linearGradient id="fr-mark-leaf" x1="23" y1="91" x2="63" y2="122" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#3448db" /><stop offset="1" stop-color="#202678" />
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="126" height="126" rx="28" fill="#fffdfa" stroke="rgba(37,80,210,.14)" />
+      <path d="M24 28c0-10 8-18 18-18h70c-2 28-25 50-53 50H43c-10 0-19 8-19 19V28Z" fill="url(#fr-mark-top)" />
+      <path d="M24 51h45V40c0-7 9-11 14-6l30 30c5 5 5 13 0 18l-30 30c-5 5-14 1-14-6V95H24V51Z" fill="url(#fr-mark-arrow)" />
+      <path d="M24 89h34v16c0 12-10 22-22 22H24V89Z" fill="url(#fr-mark-leaf)" />
+    </svg>
+  );
+}
+
+export const IconLogo: FC<IconProps> = ({ size = 16, class: cls }) => <BrandMark size={size} class={cls} />;
 
 export function LogoMark({ size = 26 }: { size?: number }) {
   return (
     <span class="logo-mark" style={`width:${size}px;height:${size}px`}>
-      <IconLogo size={Math.round(size * 0.62)} />
+      <BrandMark size={size} />
     </span>
   );
 }
+
+export const BRAND_MARK_SVG = String.raw`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="top" x1="18" y1="18" x2="111" y2="56" gradientUnits="userSpaceOnUse"><stop stop-color="#293fd4"/><stop offset="1" stop-color="#2f8fff"/></linearGradient><linearGradient id="arrow" x1="20" y1="60" x2="111" y2="68" gradientUnits="userSpaceOnUse"><stop stop-color="#8fc8ff"/><stop offset="1" stop-color="#318dff"/></linearGradient><linearGradient id="leaf" x1="23" y1="91" x2="63" y2="122" gradientUnits="userSpaceOnUse"><stop stop-color="#3448db"/><stop offset="1" stop-color="#202678"/></linearGradient></defs><rect x="1" y="1" width="126" height="126" rx="28" fill="#fffdfa" stroke="#d8e5ff"/><path d="M24 28c0-10 8-18 18-18h70c-2 28-25 50-53 50H43c-10 0-19 8-19 19V28Z" fill="url(#top)"/><path d="M24 51h45V40c0-7 9-11 14-6l30 30c5 5 5 13 0 18l-30 30c-5 5-14 1-14-6V95H24V51Z" fill="url(#arrow)"/><path d="M24 89h34v16c0 12-10 22-22 22H24V89Z" fill="url(#leaf)"/></svg>`;

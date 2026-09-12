@@ -1,0 +1,31 @@
+{
+  "pages": [
+    { "id": "page-1", "name": "Landing page" },
+    { "id": "page-2", "name": "Proposals" }
+  ],
+  "artboards": [
+    { "file": "Main.dc.html", "title": "Desktop — light", "page": "page-1", "x": 0, "y": 0, "w": 1440, "h": 1560 },
+    { "file": "Dark.dc.html", "title": "Desktop — dark", "page": "page-1", "x": 1560, "y": 0, "w": 1440, "h": 1560 },
+    { "file": "Mobile.dc.html", "title": "Mobile — 390px", "page": "page-1", "x": 3120, "y": 0, "w": 390, "h": 2400 },
+    { "file": "Proposals.dc.html", "title": "Proposed sections", "page": "page-2", "x": 0, "y": 0, "w": 1440, "h": 820 }
+  ],
+  "annotations": [
+    {
+      "id": "source-note",
+      "page": "page-1",
+      "x": 0,
+      "y": -150,
+      "w": 620,
+      "text": "Recreated from src/pages/misc.tsx (LandingPage + LAND_CSS).\nEvery value is lifted from that source with the clamp()s resolved at each width — 1440px desktop, 390px mobile."
+    },
+    {
+      "id": "proposals-note",
+      "page": "page-2",
+      "x": 0,
+      "y": -170,
+      "w": 620,
+      "text": "Two sections the current page does not have — shown as options, not added to it.\nBracketed values like [GITHUB URL] and [LICENSE] are placeholders: there is no LICENSE file in the repo yet."
+    }
+  ],
+  "launch": { "view": "canvas", "page": "page-1" }
+}

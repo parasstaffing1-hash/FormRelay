@@ -10,6 +10,23 @@
       ],
       "port": 8787,
       "autoPort": false
+    },
+    {
+      "name": "preview",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "-c",
+        "wrangler.preview.toml",
+        "--env",
+        "preview",
+        "--test-scheduled",
+        "--port",
+        "8787"
+      ],
+      "port": 8787,
+      "autoPort": false
     }
   ]
 }

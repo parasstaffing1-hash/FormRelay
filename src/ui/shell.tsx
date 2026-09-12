@@ -3,7 +3,6 @@ import { escapeScriptJson } from "../util";
 import { CSS } from "./styles";
 import { CLIENT_JS } from "./client";
 import {
-  LogoMark,
   IconHome, IconForm, IconInbox, IconZap, IconWebhook, IconFile,
   IconUsers, IconSettings, IconBook, IconGauge, IconMenu, IconPanelLeft,
   IconSearch, IconPlus, IconAlert,
@@ -31,7 +30,6 @@ export const AppShell: FC<
   PropsWithChildren<{
     path: string;
     crumbs: { label: string; href?: string }[];
-    actions?: Child;
     toastMsg?: string;
     formCount: number;
     submissionCount: number;
@@ -39,7 +37,7 @@ export const AppShell: FC<
     /** Opt into the full-width canvas for tool pages like the builder. */
     wide?: boolean;
   }>
-> = ({ path, crumbs, actions, toastMsg, formCount, submissionCount, commands, wide, children }) => {
+> = ({ path, crumbs, toastMsg, formCount, submissionCount, commands, wide, children }) => {
   const sections: NavSection[] = [
     { items: [{ label: "Home", href: "/admin", icon: <IconHome />, match: (p) => p === "/admin" }] },
     {
@@ -88,6 +86,8 @@ export const AppShell: FC<
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <link rel="icon" href="/assets/brand-mark.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/assets/brand-mark.png" />
         <title>{crumbs[crumbs.length - 1]?.label ?? "FormRelay"} · FormRelay</title>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
         <style dangerouslySetInnerHTML={{ __html: CSS }} />
@@ -100,8 +100,7 @@ export const AppShell: FC<
               <button class="icon-btn drawer-only" data-toggle-drawer aria-label="Close menu" style="margin-right:-4px">
                 <IconX2 />
               </button>
-              <a href="/admin" aria-label="FormRelay home"><LogoMark /></a>
-              <span class="wordmark">FormRelay</span>
+              <a href="/admin" aria-label="FormRelay home"><img class="brand-lockup brand-lockup-admin" src="/assets/formrelay-logo.png" alt="formrelay" /></a>
               <button
                 class="icon-btn"
                 data-toggle-rail

@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    :root {
+      --paper: #ffffff;
+      --paper-2: #f7f7f6;
+      --ink: #15161a;
+      --ink-hover: #000000;
+      --ink-2: #5d606b;
+      --ink-3: #8e909b;
+      --line: rgba(20, 21, 26, .11);
+      --line-2: rgba(20, 21, 26, .07);
+      --line-strong: rgba(20, 21, 26, .16);
+      --code-bg: #15171e;
+      --panel-edge: rgba(255, 255, 255, .09);
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: var(--ink-hover); }
+    ::selection { background: var(--ink); color: var(--paper); }
+    .tp { color: #6b7391; }
+    .tt { color: #7aa2f7; }
+    .ta { color: #e0af68; }
+    .ts { color: #9ece6a; }
+    .tc { color: #5b6382; font-style: italic; }
+  </style>
+</helmet>
+
+<div style="background: var(--paper-2); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased;">
+
+  <header style="background: var(--paper); border-bottom: 1px solid var(--line-2);">
+    <div style="max-width: 1080px; margin: 0 auto; padding: 0 32px; display: flex; align-items: center; justify-content: space-between; height: 58px;">
+      <a href="/" style="display: inline-flex; align-items: center; gap: 9px;">
+        <span style="width: 25px; height: 25px; border-radius: 7px; background: var(--ink); color: var(--paper); display: inline-flex; align-items: center; justify-content: center; flex: none;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5"/><path d="M6 12.5v5.5h12v-5.5"/><path d="M9.5 15h5"/></svg>
+        </span>
+        <span style="font-size: 14.5px; font-weight: 600; letter-spacing: -.01em;">FormRelay</span>
+      </a>
+      <a href="/admin" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 13.5px; font-weight: 500; letter-spacing: -.005em;">Open dashboard</a>
+    </div>
+  </header>
+
+  <main style="background: var(--paper);">
+    <div style="max-width: 1080px; margin: 0 auto; padding: 0 32px;">
+      <section style="padding: 92px 0 72px;">
+        <h1 style="margin: 0; font-size: 72px; line-height: 1.02; letter-spacing: -.042em; font-weight: 600;">Ship a form<br><span style="color: var(--ink-3);">without shipping a backend.</span></h1>
+
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); gap: 56px; align-items: start; margin-top: 44px;">
+          <div>
+            <p style="margin: 0; max-width: 44ch; font-size: 15.5px; line-height: 1.62; color: var(--ink-2);">FormRelay turns any HTML form into a spam-filtered inbox with email notifications, signed webhooks, and one-click export &mdash; running entirely on your own Cloudflare account. No third party ever holds your submissions.</p>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px;">
+              <a href="/admin" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 17px; border-radius: 9px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 500; letter-spacing: -.005em;">Create a form <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m12 5 7 7-7 7"/></svg></a>
+              <a href="#how" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 17px; border-radius: 9px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 14px; font-weight: 500; letter-spacing: -.005em;">How it works</a>
+            </div>
+
+            <p style="margin: 16px 0 0; font-size: 13px; color: var(--ink-3);">Deploys in about five minutes on Cloudflare&#39;s free tier.</p>
+          </div>
+
+          <div style="border-radius: 13px; background: var(--code-bg); overflow: hidden; min-width: 0; border: 1px solid var(--panel-edge); box-shadow: 0 28px 60px -28px rgba(12, 14, 22, .42), 0 2px 6px rgba(12, 14, 22, .10);">
+            <div style="display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid rgba(255, 255, 255, .08); min-width: 0;">
+              <span style="flex: none; font: 600 10px/1 var(--mono); letter-spacing: .09em; padding: 5px 7px; border-radius: 5px; background: rgba(122, 162, 247, .16); color: #7aa2f7;">POST</span>
+              <span style="font: 12px/1.4 var(--mono); color: #7f869f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;">https://forms.yourdomain.com/f/XXXXXX</span>
+            </div>
+            <pre style="margin: 0; padding: 18px 16px 20px; overflow-x: auto; font: 13px/1.75 var(--mono); color: #c6cde6;"><code><span class="tp">&lt;</span><span class="tt">form</span> <span class="ta">action</span><span class="tp">=</span><span class="ts">"https://forms.yourdomain.com/f/XXXXXX"</span> <span class="ta">method</span><span class="tp">=</span><span class="ts">"POST"</span><span class="tp">&gt;</span>
+  <span class="tp">&lt;</span><span class="tt">input</span> <span class="ta">name</span><span class="tp">=</span><span class="ts">"email"</span> <span class="ta">type</span><span class="tp">=</span><span class="ts">"email"</span> <span class="ta">required</span><span class="tp">&gt;</span>
+  <span class="tp">&lt;</span><span class="tt">textarea</span> <span class="ta">name</span><span class="tp">=</span><span class="ts">"message"</span><span class="tp">&gt;&lt;/</span><span class="tt">textarea</span><span class="tp">&gt;</span>
+
+  <span class="tc">&lt;!-- bots fill this in, people don&#39;t --&gt;</span>
+  <span class="tp">&lt;</span><span class="tt">input</span> <span class="ta">name</span><span class="tp">=</span><span class="ts">"_gotcha"</span> <span class="ta">hidden</span><span class="tp">&gt;</span>
+
+  <span class="tp">&lt;</span><span class="tt">button</span><span class="tp">&gt;</span>Send<span class="tp">&lt;/</span><span class="tt">button</span><span class="tp">&gt;</span>
+<span class="tp">&lt;/</span><span class="tt">form</span><span class="tp">&gt;</span></code></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div style="max-width: 1080px; margin: 0 auto; padding: 0 32px;">
+      <section id="how" style="padding: 68px 0 0;">
+        <p style="margin: 0 0 26px; font: 500 11px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3);">How it works</p>
+        <ol style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line);">
+          <li style="padding: 26px 30px 4px 0; min-width: 0;">
+            <span style="font: 500 11px/1 var(--mono); letter-spacing: .12em; color: var(--ink-3);">01</span>
+            <h3 style="margin: 13px 0 7px; font-size: 15px; font-weight: 600; letter-spacing: -.012em;">Create an endpoint</h3>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--ink-2);">Name a form in the dashboard. You get back a URL &mdash; that is the whole setup.</p>
+          </li>
+          <li style="padding: 26px 30px 4px; border-left: 1px solid var(--line-2); min-width: 0;">
+            <span style="font: 500 11px/1 var(--mono); letter-spacing: .12em; color: var(--ink-3);">02</span>
+            <h3 style="margin: 13px 0 7px; font-size: 15px; font-weight: 600; letter-spacing: -.012em;">Point HTML at it</h3>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--ink-2);">Any form, any framework, any static host. No client library, no build step.</p>
+          </li>
+          <li style="padding: 26px 30px 4px; border-left: 1px solid var(--line-2); min-width: 0;">
+            <span style="font: 500 11px/1 var(--mono); letter-spacing: .12em; color: var(--ink-3);">03</span>
+            <h3 style="margin: 13px 0 7px; font-size: 15px; font-weight: 600; letter-spacing: -.012em;">Own what arrives</h3>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.62; color: var(--ink-2);">Submissions land in your inbox, your webhooks, your export &mdash; on your account.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section style="padding: 68px 0 0;">
+        <p style="margin: 0 0 26px; font: 500 11px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3);">What you get</p>
+        <dl style="margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 64px; border-top: 1px solid var(--line);">
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Spam control</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">Honeypot traps, per-IP rate limiting, proof-of-work, and optional Turnstile.</dd>
+          </div>
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Delivery</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">Email notifications and HMAC-signed webhooks with a full delivery log.</dd>
+          </div>
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Form building</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">Multi-page flows, conditional logic, save and resume, and custom themes.</dd>
+          </div>
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Data out</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">JSON API, CSV export, and a shared inbox your team can actually work from.</dd>
+          </div>
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Integrity</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">Hash-chained submissions and tamper-evident receipts for every response.</dd>
+          </div>
+          <div style="display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line-2); align-items: baseline;">
+            <dt style="font-size: 13.5px; font-weight: 600; letter-spacing: -.01em;">Access</dt>
+            <dd style="margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2);">Scoped sessions, per-field permissions, and an append-only audit log.</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+  </main>
+
+  <footer style="margin-top: 88px; border-top: 1px solid var(--line-2); background: var(--paper-2);">
+    <div style="max-width: 1080px; margin: 0 auto; padding: 24px 32px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; font-size: 13px; color: var(--ink-3);">
+      <span>FormRelay &mdash; self-hosted forms on Cloudflare Workers.</span>
+      <a href="/admin">Dashboard</a>
+    </div>
+  </footer>
+
+</div>
+</x-dc>
+</body>
+</html>

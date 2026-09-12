@@ -2,8 +2,9 @@ import { FC } from "hono/jsx";
 import { AppShell, CommandItem } from "../ui/shell";
 import { PageHead, Button, EmptyState, UsageMeter, CopyButton } from "../ui/components";
 import {
-  IconZap, IconFile, IconLogo, IconAlert,
+  IconZap, IconFile, IconAlert,
 } from "../ui/icons";
+import { PublicShell, PubIconAlert } from "./public-shell";
 import { FormRow, FormWithStats, DashboardStats, FileWithContext, ApiKeyRow, WorkflowRow, WorkflowRunRow, UserRow } from "../types";
 import { fmtBytes, fmtDateTime, fmtNumber } from "../util";
 import { FILES_PAGE_SIZE } from "../files";
@@ -515,356 +516,44 @@ function IconKeyish() {
 /* ================= login ================= */
 
 export const LoginPage: FC<{ error?: string }> = ({ error }) => (
-  <html lang="en">
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <title>Log in · FormRelay</title>
-      <style dangerouslySetInnerHTML={{ __html: AUTH_CSS }} />
-    </head>
-    <body>
-      <div class="auth-body">
-        <div class="auth-card">
-          <div class="auth-brand bigmark">
-            <IconLogo size={34} />
-            <span class="wordmark">FormRelay</span>
-          </div>
-          <div class="auth-panel">
-            <h1 style="font-size:17px;text-align:center;margin-bottom:4px">Log in to your workspace</h1>
-            <p class="t2 small" style="text-align:center;margin-bottom:18px">Use your workspace account or the bootstrap admin password.</p>
-            {error ? (
-              <div class="callout mb16" style="background:var(--danger-subtle);border-color:rgba(196,69,61,.25)">
-                <IconAlert size={15} />
-                <div>{error}</div>
-              </div>
-            ) : null}
-            <form method="post" action="/admin/login">
-              <input class="input" type="email" name="email" placeholder="Email (invited members)" aria-label="Email" style="height:38px;margin-bottom:12px" />
-              <input
-                class="input"
-                type="password"
-                name="password"
-                placeholder="Password"
-                required
-                autofocus
-                aria-label="Admin password"
-                style="height:38px;margin-bottom:12px"
-              />
-              <button class="btn btn-primary" type="submit" style="width:100%;height:38px">Sign in</button>
-            </form>
-          </div>
-          <p class="muted small mt16" style="text-align:center">Forms in. Data anywhere.</p>
-        </div>
+  <PublicShell title="Log in" tagline="Forms in. Data anywhere.">
+    <h1 class="pub-h1-sm">Log in to your workspace</h1>
+    <p class="pub-lead pub-center" style="margin-bottom:18px">
+      Use your workspace account or the bootstrap admin password.
+    </p>
+
+    {error ? (
+      <div class="pub-callout pub-callout-danger" role="alert">
+        <PubIconAlert size={15} />
+        <div>{error}</div>
       </div>
-    </body>
-  </html>
+    ) : null}
+
+    <form method="post" action="/admin/login">
+      <label class="pub-field">
+        <span>Email</span>
+        <input
+          class="input"
+          type="email"
+          name="email"
+          placeholder="Invited members only"
+          autocomplete="username"
+        />
+      </label>
+      <label class="pub-field">
+        <span>Password</span>
+        <input
+          class="input"
+          type="password"
+          name="password"
+          required
+          autofocus
+          autocomplete="current-password"
+        />
+      </label>
+      <button class="btn-primary btn-block" type="submit" style="margin-top:4px">
+        Sign in
+      </button>
+    </form>
+  </PublicShell>
 );
-
-const AUTH_CSS = String.raw`
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f7f7f5;color:#37352f;-webkit-font-smoothing:antialiased}
-.auth-body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:16px}
-.bigmark{display:inline-flex;align-items:center;gap:10px}
-.wordmark{font-weight:650;font-size:17px;letter-spacing:-.01em}
-.auth-card{width:100%;max-width:340px}
-.auth-panel{background:#fff;border:1px solid #e9e9e7;border-radius:10px;padding:26px 24px;box-shadow:0 1px 2px rgba(15,15,15,.05)}
-.callout{display:flex;gap:10px;padding:10px 13px;border-radius:7px;font-size:13px;border:1px solid transparent;margin-bottom:16px}
-.input{width:100%;height:36px;padding:0 10px;border:1px solid #dededb;border-radius:6px;font:inherit;font-size:14px;box-sizing:border-box}
-.input:focus{outline:none;border-color:#2383e2;box-shadow:0 0 0 2.5px rgba(35,131,226,.18)}
-.btn-primary{background:#2383e2;color:#fff;border:none;border-radius:6px;font:inherit;font-size:13.5px;font-weight:550;cursor:pointer;padding:0 14px;height:38px}
-.btn-primary:hover{background:#1b74ca}
-.mt16{margin-top:16px}.mb16{margin-bottom:16px}
-.t2{color:#787774}.muted{color:#9b9a97}
-.small{font-size:13px}
-`;
-
-/* ================= public landing =================
-   Editorial layout, not a card grid. The hero is asymmetric: the pitch sits left,
-   the integration snippet sits right — for a form backend the paste-this-HTML moment
-   *is* the product, so it gets equal billing instead of being buried below the fold.
-   Structure is carried by hairlines and type scale rather than by boxing every idea
-   in a bordered card. One ink-based palette; colour is spent almost entirely inside
-   the code panel, where it does real work. */
-
-/** A syntax-coloured run: [className, text]. An empty class renders as bare text. */
-type Tok = [string, string];
-
-const P = (s: string): Tok => ["tok-p", s];
-const T = (s: string): Tok => ["tok-t", s];
-const A = (s: string): Tok => ["tok-a", s];
-const S = (s: string): Tok => ["tok-s", `"${s}"`];
-const X = (s: string): Tok => ["", s];
-const C = (s: string): Tok => ["tok-c", s];
-
-/* Tokens render as ordinary JSX text nodes, so the renderer does the escaping and
-   `origin` can never inject markup. Lines are joined with explicit newlines rather
-   than relying on JSX to preserve source whitespace inside <pre>. */
-const snippetLines = (origin: string): Tok[][] => [
-  [P("<"), T("form"), X(" "), A("action"), P("="), S(`${origin}/f/XXXXXX`), X(" "), A("method"), P("="), S("POST"), P(">")],
-  [X("  "), P("<"), T("input"), X(" "), A("name"), P("="), S("email"), X(" "), A("type"), P("="), S("email"), X(" "), A("required"), P(">")],
-  [X("  "), P("<"), T("textarea"), X(" "), A("name"), P("="), S("message"), P("></"), T("textarea"), P(">")],
-  [],
-  [X("  "), C("<!-- bots fill this in, people don't -->")],
-  [X("  "), P("<"), T("input"), X(" "), A("name"), P("="), S("_gotcha"), X(" "), A("hidden"), P(">")],
-  [],
-  [X("  "), P("<"), T("button"), P(">"), X("Send"), P("</"), T("button"), P(">")],
-  [P("</"), T("form"), P(">")],
-];
-
-const STEPS: [string, string, string][] = [
-  ["01", "Create an endpoint", "Name a form in the dashboard. You get back a URL — that is the whole setup."],
-  ["02", "Point HTML at it", "Any form, any framework, any static host. No client library, no build step."],
-  ["03", "Own what arrives", "Submissions land in your inbox, your webhooks, your export — on your account."],
-];
-
-const SPECS: [string, string][] = [
-  ["Spam control", "Honeypot traps, per-IP rate limiting, proof-of-work, and optional Turnstile."],
-  ["Delivery", "Email notifications and HMAC-signed webhooks with a full delivery log."],
-  ["Form building", "Multi-page flows, conditional logic, save and resume, and custom themes."],
-  ["Data out", "JSON API, CSV export, and a shared inbox your team can actually work from."],
-  ["Integrity", "Hash-chained submissions and tamper-evident receipts for every response."],
-  ["Access", "Scoped sessions, per-field permissions, and an append-only audit log."],
-];
-
-const ArrowRight = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13" /><path d="m12 5 7 7-7 7" /></svg>
-);
-
-export const LandingPage: FC<{ origin: string }> = ({ origin }) => (
-  <html lang="en">
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1" />
-      <title>FormRelay — self-hosted form backend</title>
-      <meta name="description" content="Turn any HTML form into a spam-filtered inbox with email, webhooks, and export — running entirely on your own Cloudflare account." />
-      <style dangerouslySetInnerHTML={{ __html: LAND_CSS }} />
-    </head>
-    <body>
-      <header class="nav">
-        <div class="wrap nav-in">
-          <a class="brand" href="/">
-            <span class="brand-mark">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 5l8 6.5" /><path d="M6 12.5v5.5h12v-5.5" /><path d="M9.5 15h5" /></svg>
-            </span>
-            <span class="brand-name">FormRelay</span>
-          </a>
-          <a class="btn btn-ghost btn-sm" href="/admin">Open dashboard</a>
-        </div>
-      </header>
-
-      <main>
-        <div class="wrap">
-          <section class="hero">
-            <h1>
-              Ship a form<br />
-              <span class="h1-dim">without shipping a backend.</span>
-            </h1>
-            <div class="hero-body">
-              <div class="hero-copy">
-                <p class="lede">
-                FormRelay turns any HTML form into a spam-filtered inbox with email
-                notifications, signed webhooks, and one-click export — running entirely on
-                  your own Cloudflare account. No third party ever holds your submissions.
-                </p>
-                <div class="cta">
-                  <a class="btn btn-ink" href="/admin">Create a form <ArrowRight /></a>
-                  <a class="btn btn-ghost" href="#how">How it works</a>
-                </div>
-                <p class="fineprint">Deploys in about five minutes on Cloudflare's free tier.</p>
-              </div>
-
-            <div class="panel">
-              <div class="panel-bar">
-                <span class="verb">POST</span>
-                <span class="panel-path">{origin}/f/XXXXXX</span>
-              </div>
-              <pre class="code" aria-label="Example HTML form pointed at a FormRelay endpoint"><code>
-                {snippetLines(origin).map((line, i) => (
-                  <>
-                    {i ? "\n" : ""}
-                    {line.map(([cls, text]) => (cls ? <span class={cls}>{text}</span> : text))}
-                  </>
-                ))}
-              </code></pre>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <div class="wrap">
-          <section id="how" class="band">
-            <p class="band-label">How it works</p>
-            <ol class="steps">
-              {STEPS.map(([n, title, body]) => (
-                <li class="step">
-                  <span class="step-n">{n}</span>
-                  <h3>{title}</h3>
-                  <p>{body}</p>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section class="band">
-            <p class="band-label">What you get</p>
-            <dl class="specs">
-              {SPECS.map(([term, body]) => (
-                <div class="spec">
-                  <dt>{term}</dt>
-                  <dd>{body}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        </div>
-      </main>
-
-      <footer class="foot">
-        <div class="wrap foot-in">
-          <span>FormRelay — self-hosted forms on Cloudflare Workers.</span>
-          <a href="/admin">Dashboard</a>
-        </div>
-      </footer>
-    </body>
-  </html>
-);
-
-const LAND_CSS = String.raw`
-*,*::before,*::after{box-sizing:border-box}
-
-:root{
-  --paper:#fff;
-  --paper-2:#f7f7f6;
-  --veil:rgba(255,255,255,.78);
-  --ink:#15161a;
-  --ink-hover:#000;
-  --ink-2:#5d606b;
-  --ink-3:#8e909b;
-  --line:rgba(20,21,26,.11);
-  --line-2:rgba(20,21,26,.07);
-  --line-strong:rgba(20,21,26,.16);
-  --code-bg:#15171e;
-  --panel-edge:rgba(255,255,255,.09);
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
-  color-scheme:light;
-}
-
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --paper:#0e0f13;
-    --paper-2:#16181e;
-    --veil:rgba(14,15,19,.78);
-    --ink:rgba(255,255,255,.93);
-    --ink-hover:#fff;
-    --ink-2:rgba(255,255,255,.62);
-    --ink-3:rgba(255,255,255,.44);
-    --line:rgba(255,255,255,.12);
-    --line-2:rgba(255,255,255,.07);
-    --line-strong:rgba(255,255,255,.2);
-    --code-bg:#191d26;
-    --panel-edge:rgba(255,255,255,.14);
-    color-scheme:dark;
-  }
-}
-
-html{-webkit-text-size-adjust:100%}
-body{
-  margin:0;background:var(--paper);color:var(--ink);
-  font-family:var(--font);font-size:15px;line-height:1.6;
-  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
-  overflow-x:hidden;
-}
-a{color:inherit}
-::selection{background:var(--ink);color:var(--paper)}
-
-.wrap{max-width:1080px;margin:0 auto;padding:0 clamp(20px,4vw,32px);width:100%}
-
-/* ---- nav ---- */
-.nav{position:sticky;top:0;z-index:20;background:var(--veil);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--line-2)}
-.nav-in{display:flex;align-items:center;justify-content:space-between;height:58px}
-.brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none}
-.brand-mark{width:25px;height:25px;border-radius:7px;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;justify-content:center;flex:none}
-.brand-name{font-size:14.5px;font-weight:600;letter-spacing:-.01em}
-
-/* ---- buttons ---- */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 17px;border-radius:9px;font-size:14px;font-weight:500;letter-spacing:-.005em;text-decoration:none;white-space:nowrap;transition:background 140ms ease,border-color 140ms ease,color 140ms ease}
-.btn-sm{height:32px;padding:0 13px;font-size:13.5px;border-radius:8px}
-.btn-ink{background:var(--ink);color:var(--paper)}
-.btn-ink:hover{background:var(--ink-hover)}
-.btn-ghost{border:1px solid var(--line-strong);color:var(--ink)}
-.btn-ghost:hover{background:var(--paper-2)}
-.btn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-
-/* ---- hero ---- */
-.hero{padding:clamp(52px,8vw,92px) 0 clamp(44px,6vw,72px)}
-.hero-body{
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);
-  gap:clamp(30px,4.5vw,56px);align-items:start;
-  margin-top:clamp(28px,4vw,44px);
-}
-h1{
-  margin:0;font-size:clamp(38px,6vw,72px);line-height:1.02;
-  letter-spacing:-.042em;font-weight:600;
-}
-.h1-dim{color:var(--ink-3)}
-.lede{margin:0;max-width:44ch;font-size:15.5px;line-height:1.62;color:var(--ink-2)}
-.cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
-.fineprint{margin:16px 0 0;font-size:13px;color:var(--ink-3)}
-
-/* ---- code panel ---- */
-.panel{
-  border-radius:13px;background:var(--code-bg);overflow:hidden;min-width:0;
-  border:1px solid var(--panel-edge);
-  box-shadow:0 28px 60px -28px rgba(12,14,22,.42),0 2px 6px rgba(12,14,22,.10);
-}
-.panel-bar{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.08);min-width:0}
-.verb{flex:none;font:600 10px/1 var(--mono);letter-spacing:.09em;padding:5px 7px;border-radius:5px;background:rgba(122,162,247,.16);color:#7aa2f7}
-.panel-path{font:12px/1.4 var(--mono);color:#7f869f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.code{margin:0;padding:18px 16px 20px;overflow-x:auto;font:13px/1.75 var(--mono);color:#c6cde6;tab-size:2}
-.code code{font:inherit}
-.tok-t{color:#7aa2f7}
-.tok-a{color:#e0af68}
-.tok-s{color:#9ece6a}
-.tok-p{color:#6b7391}
-.tok-c{color:#5b6382;font-style:italic}
-
-/* ---- bands ---- */
-.band{padding:clamp(44px,6vw,68px) 0 0}
-.band-label{margin:0 0 26px;font:500 11px/1 var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3)}
-
-.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
-.step{padding:26px 30px 4px;border-left:1px solid var(--line-2);min-width:0}
-.step:first-child{border-left:0;padding-left:0}
-.step-n{font:500 11px/1 var(--mono);letter-spacing:.12em;color:var(--ink-3)}
-.step h3{margin:13px 0 7px;font-size:15px;font-weight:600;letter-spacing:-.012em}
-.step p{margin:0;font-size:13.5px;line-height:1.62;color:var(--ink-2)}
-
-.specs{margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(32px,5vw,64px);border-top:1px solid var(--line)}
-.spec{display:grid;grid-template-columns:132px minmax(0,1fr);gap:18px;padding:17px 0;border-bottom:1px solid var(--line-2);align-items:baseline}
-.spec dt{font-size:13.5px;font-weight:600;letter-spacing:-.01em}
-.spec dd{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-2)}
-
-/* ---- footer ---- */
-.foot{margin-top:clamp(56px,8vw,88px);border-top:1px solid var(--line-2);background:var(--paper-2)}
-.foot-in{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;padding:24px 0;font-size:13px;color:var(--ink-3)}
-.foot-in a{text-decoration:none}
-.foot-in a:hover{color:var(--ink)}
-
-/* ---- responsive ---- */
-@media (max-width:940px){
-  .hero-body{grid-template-columns:minmax(0,1fr);gap:32px}
-  .lede{max-width:58ch}
-  .steps{grid-template-columns:minmax(0,1fr)}
-  .step{border-left:0;padding:22px 0 4px;border-bottom:1px solid var(--line-2)}
-  .step:last-child{border-bottom:0}
-  .specs{grid-template-columns:minmax(0,1fr)}
-}
-@media (max-width:560px){
-  .spec{grid-template-columns:minmax(0,1fr);gap:5px}
-  .code{font-size:12px}
-  .cta .btn{flex:1 1 auto}
-}
-@media (prefers-reduced-motion:reduce){
-  *{transition-duration:.01ms !important;animation-duration:.01ms !important}
-}
-`;

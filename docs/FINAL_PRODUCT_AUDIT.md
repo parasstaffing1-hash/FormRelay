@@ -5,6 +5,8 @@
 **Branch:** `main`  
 **Scope:** Smart forms, sharing, templates, workflow automation, notifications, and regression verification against the existing Hono SSR Worker architecture.
 
+**Working-tree update (2026-09-09):** The current `security-hardening` worktree adds a signature-pad field with server-side size/type validation, date-and-time fields, hidden fields, length/step constraints, server-authoritative calculated answers, multi-condition/multi-action rule editing, a browser logic simulator, server-side quiz scoring, locale-aware translation catalogs, a print/save-PDF response view, workspace-scoped global search across forms/responses/contacts, health/readiness probes, and a basic offline-capable public-form shell. The admin and public surfaces also received a restrained glass/motion visual pass inspired by Apple translucency and Notion density. These changes are validated locally but have not been deployed.
+
 ## Executive summary
 
 FormRelay now supports a backward-compatible schema-v2 visual-form contract while preserving schema-v1 and headless submission behavior. The shipped implementation adds a pure conditional-logic evaluator, safe calculation expressions, typed variables, answer piping, multi-page and conversational rendering, URL prefill, autosave, expiring anonymous resume tokens, template-backed form creation, validated public slugs, availability controls, theming, responsive iframe embedding plus a callback/popup SDK, persisted rule-based workflows, asynchronous workflow execution, bounded retries, run and step history, provider-adapter integrations, an in-app notification center, workspace users, invitations, viewer read-only enforcement, response tags/notes/status editing, bulk response operations, version snapshots with restore, and server-side upload type/size validation.
@@ -15,8 +17,9 @@ The implementation deliberately keeps the existing modular Worker architecture: 
 
 | Area | Delivered behavior | Persistence | Verification |
 |---|---|---:|---:|
-| Schema v2 | Pages, variables, logic rules, endings model, page assignment, progress settings, conversational flag, calculation metadata, and backward-compatible v1 parsing | `schema_json`, `published_json` | `npm run typecheck`; HTTP builder/public smoke |
+| Schema v2 | Pages, variables, logic rules, endings model, page assignment, progress settings, conversational flag, calculation metadata, quiz answer keys, locale defaults/translation catalogs, and backward-compatible v1 parsing | `schema_json`, `published_json` | `npm run typecheck`; HTTP builder/public smoke |
 | Conditional logic | Pure evaluator for answer, variable, URL, and metadata sources; AND/OR rule matching; show/hide/require/page/ending/redirect/set-variable action model; publish-time deleted-reference checks | Schema JSON | Native unit tests; publish route |
+| Logic simulator | Builder-side JSON answer sandbox that previews matched rules, visibility, required fields, page jumps, endings, redirects, and disqualification without submitting data | Browser only | Builder smoke |
 | Safe calculations | Small AST interpreter for literals, identifiers, arithmetic, parentheses, and string concatenation; no `eval` or dynamic function execution | Schema variables | Native unit test explicitly rejects constructor-based code execution |
 | Pages and piping | Server-rendered page sections, previous/next controls, progress bar, client visibility updates, `{{var:name}}`, `{{answerId}}`, and source-qualified pipes | Schema JSON | Public-renderer smoke |
 | Partial/resume | Debounced JSON autosave, expiring SHA-256 resume token, cross-device resume URL, same-row completion, one-time token revocation | Submission lifecycle columns | `/f/:id/save` route and submit flow |
@@ -24,11 +27,13 @@ The implementation deliberately keeps the existing modular Worker architecture: 
 | Templates | Contact, feedback, job application, RSVP, NPS, project request, registration, consent, and blank presets | New draft `schema_json` | Authenticated creation smoke |
 | Sharing | Human slug route, open/close dates, custom closed message, submission limit, one-per-browser cookie | Form columns | Share-route smoke |
 | Themes | Sanitized HTTP(S) logo/cover URLs, colors, radius, and renderer CSS variables; no arbitrary custom CSS | `theme_json` | Settings route and public renderer |
+| Quizzes and translations | Published answer keys are graded server-side and can show score/pass state; translated form, page, field, option, submit, and ending text is selected by `?lang=` with a public language switcher | `schema_json`, `published_json` | 227 native tests; HTTP preview |
 | Workflows | Form-scoped or global workflow definitions, trigger conditions, notification/email/webhook/tag/wait/integration actions, retries, run/step history, pause/resume/delete/replay UI | `workflows`, `workflow_runs`, `workflow_steps` | Workflow creation and management smoke |
 | Notifications | New completed submission and failed workflow notifications, list view, mark-all-read action | `notifications` | Route and migration verified by typecheck; local runtime smoke previously passed |
 | Form health | Pre-publish checks for missing labels, schema references, invalid redirects, empty schemas, missing email provider configuration, and upload constraints | Derived from form/schema | `/admin/forms/:id/health` route |
 | Funnel analytics | Durable view/submission events, 30-day view trend, conversion bars, UTM campaign attribution, and referrers | `form_events` plus form counters | D1 init, typecheck, public view wiring |
 | API credentials | SHA-256 hashed bearer keys with read, write, or read-write scopes and optional expiry | `api_keys` | Typecheck and admin settings flow |
+| Respondent print view | Receipt portal exposes a print-friendly response view that browsers can save as PDF without adding a server PDF dependency | None | Route smoke |
 
 ## Migrations
 
@@ -81,7 +86,7 @@ npm test
 npm run typecheck
 ```
 
-The native test suite contains four passing tests covering comparison and multi-value conditions, AST calculation safety, action application, answer piping, conditional endings/disqualification, and invalid publish-time references. The HTTP smoke flow passed for landing page, login, authenticated form creation from the Contact template, builder rendering, public rendering, publish, slug redirect, workflow creation, and workflow management page rendering.
+The native test suite currently passes 227 tests covering comparison and multi-value conditions, AST calculation safety, action application, answer piping, conditional endings/disqualification, quiz scoring, security, storage, email adapters, workspace isolation, and invalid publish-time references. The isolated local preview smoke flow passed for landing page, login, authenticated dashboard/forms rendering, health/readiness, search, manifest, service worker, and embed assets.
 
 The repository was pushed to `main` in the following feature commits:
 
@@ -104,7 +109,7 @@ The repository was pushed to `main` in the following feature commits:
 > limiting, and workspace-scoped form access. The list below is kept for history; see
 > `FEATURE_MATRIX.md` for current state.
 
-The following capabilities remain partial or unimplemented and are intentionally not described as shipped: ownership transfer; multi-condition builder editing beyond the first condition/action row; repeating subforms; richer client-side calculation updates; provider OAuth credential vaults and native record updates; payments; PDF generation; custom domains; AI assistance; logic simulator; saved views across pages; and advanced enterprise scheduling.
+The following capabilities remain partial or unimplemented and are intentionally not described as shipped: ownership transfer; repeating subforms; richer calculation types and formula preview; provider OAuth credential vaults and native record updates; payments; PDF generation; custom domains; AI assistance; logic simulator; saved views across pages; offline queue/sync; signing certificates; and advanced enterprise scheduling.
 
 Workspace isolation is now enforced in SQL for form reads, listings, creation, duplication,
 and the submission detail page. It is **not** yet enforced on the contacts, files, webhooks,

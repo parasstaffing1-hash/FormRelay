@@ -1,0 +1,96 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    :root {
+      --paper: #ffffff;
+      --paper-2: #f7f7f6;
+      --ink: #15161a;
+      --ink-hover: #000000;
+      --ink-2: #5d606b;
+      --ink-3: #8e909b;
+      --line: rgba(20, 21, 26, .11);
+      --line-2: rgba(20, 21, 26, .07);
+      --line-strong: rgba(20, 21, 26, .16);
+      --code-bg: #15171e;
+      --panel-edge: rgba(255, 255, 255, .09);
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    a { color: inherit; text-decoration: none; }
+    a:hover { color: var(--ink-hover); }
+    ::selection { background: var(--ink); color: var(--paper); }
+    .tp { color: #6b7391; }
+    .ts { color: #9ece6a; }
+  </style>
+</helmet>
+
+<div style="background: var(--paper); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; padding: 56px 0;">
+  <div style="max-width: 1080px; margin: 0 auto; padding: 0 32px;">
+
+    <div style="margin-bottom: 24px;">
+      <span style="font: 500 11px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3);">Proposal 01 &middot; not in the current page</span>
+      <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); max-width: 70ch;">The hero asks the visitor to believe nobody else holds their submissions, then offers nothing to check that against. A trust band under the hero answers it with facts rather than adjectives.</p>
+    </div>
+
+    <section style="border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-2);">
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 40px; padding: 22px 0;">
+        <div>
+          <p style="margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);">Source</p>
+          <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty;">Every line that touches a submission is public at [GITHUB URL].</p>
+        </div>
+        <div>
+          <p style="margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);">License</p>
+          <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty;">[LICENSE] &mdash; fork it, audit it, run it unchanged.</p>
+        </div>
+        <div>
+          <p style="margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);">Runs on</p>
+          <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty;">Your Cloudflare account: Workers, D1 or Postgres, R2 for files.</p>
+        </div>
+        <div>
+          <p style="margin: 0; font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3);">Cost</p>
+          <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty;">Built to sit inside Cloudflare&#39;s free tier. No seat pricing.</p>
+        </div>
+      </div>
+    </section>
+
+    <div style="margin: 72px 0 24px;">
+      <span style="font: 500 11px/1 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--ink-3);">Proposal 02 &middot; not in the current page</span>
+      <p style="margin: 9px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); max-width: 70ch;">The page currently ends on a spec list and a footer. A visitor who read the whole thing has to scroll back up to act. This closing band repeats the one primary action and shows what the five minutes actually look like.</p>
+    </div>
+
+    <section style="border-top: 1px solid var(--line); padding: 56px 0 0;">
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center;">
+        <div>
+          <h2 style="margin: 0; font-size: 34px; line-height: 1.12; letter-spacing: -.032em; font-weight: 600; text-wrap: pretty;">Your forms, on your account,<br><span style="color: var(--ink-3);">by the end of this page.</span></h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px;">
+            <a href="/admin" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 17px; border-radius: 9px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 500; letter-spacing: -.005em;">Create a form <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a href="[GITHUB URL]" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 17px; border-radius: 9px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 14px; font-weight: 500; letter-spacing: -.005em;">Read the source</a>
+          </div>
+        </div>
+
+        <div style="border-radius: 13px; background: var(--code-bg); overflow: hidden; min-width: 0; border: 1px solid var(--panel-edge); box-shadow: 0 28px 60px -28px rgba(12, 14, 22, .42), 0 2px 6px rgba(12, 14, 22, .10);">
+          <div style="display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid rgba(255, 255, 255, .08);">
+            <span style="flex: none; font: 600 10px/1 var(--mono); letter-spacing: .09em; padding: 5px 7px; border-radius: 5px; background: rgba(122, 162, 247, .16); color: #7aa2f7;">DEPLOY</span>
+            <span style="font: 12px/1.4 var(--mono); color: #7f869f;">three commands, once</span>
+          </div>
+          <pre style="margin: 0; padding: 18px 16px 20px; overflow-x: auto; font: 13px/1.9 var(--mono); color: #c6cde6;"><code><span class="tp">$</span> npm run db:init:remote
+<span class="tp">$</span> npx wrangler secret put <span class="ts">ADMIN_PASSWORD</span>
+<span class="tp">$</span> npm run deploy</code></pre>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+</x-dc>
+</body>
+</html>
