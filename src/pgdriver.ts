@@ -35,7 +35,7 @@ export type PgClient = {
 export const SERIAL_ID_TABLES = new Set([
   "form_versions", "form_events", "submissions", "webhook_deliveries", "audit_log",
   "workflow_steps", "notifications", "login_attempts", "chain_anchors", "response_views",
-  "submission_events", "email_deliveries", "dead_letters",
+  "submission_events", "email_deliveries", "dead_letters", "synthetic_checks", "lead_enrichments",
 ]);
 
 /** The table an INSERT targets, or null when the statement is not an insert. */

@@ -131,6 +131,12 @@ import {
 } from "./db";
 import { generateQrSvg } from "./qr";
 import apiApp from "./api";
+import { billingRoutes } from "./routes/billing";
+import { complianceRoutes } from "./routes/compliance";
+import { abandonRoutes } from "./routes/abandon";
+import { ABANDON_CLIENT_JS } from "./abandonment";
+import { handleQueueBatch, QueueJob } from "./queue";
+import { runDueSyntheticChecks } from "./synthetic";
 import { spillIfLarge, resolveSpilledData } from "./spill";
 import { parseSchema, emptySchema, validateBlockValue, isSchemaV2 } from "./blocks";
 import { evaluateRules, pipeText, validateSchemaV2, resolveVariables, selectEnding } from "./logic";
@@ -198,6 +204,9 @@ const app = new Hono<Env>();
 
 // Mount API v1 subapp
 app.route("/api/v1", apiApp);
+app.route("/api/v1/compliance", complianceRoutes);
+app.route("/billing", billingRoutes);
+app.route("/f", abandonRoutes);
 
 /**
  * The only inline script left is the pre-paint theme boot in the app shell. It is static,
@@ -500,6 +509,7 @@ app.get("/assets/builder.js", () => new Response(BUILDER_JS, { headers: JS_HEADE
 app.get("/assets/form-runtime.js", () => new Response(FORM_RUNTIME_JS, { headers: JS_HEADERS }));
 app.get("/assets/guards.js", () => new Response(GUARDS_JS, { headers: JS_HEADERS }));
 app.get("/assets/pow.js", () => new Response(POW_CLIENT_JS, { headers: JS_HEADERS }));
+app.get("/assets/abandon.js", () => new Response(ABANDON_CLIENT_JS, { headers: JS_HEADERS }));
 
 /* ---------- public submit endpoint (preserved) ---------- */
 
@@ -2982,7 +2992,23 @@ export default {
         } catch (e) {
           console.error("rate counter sweep failed:", e instanceof Error ? e.stack ?? e.message : String(e));
         }
+        try {
+          const synthetic = await runDueSyntheticChecks(env.DB);
+          if (synthetic.checkedForms > 0) {
+            console.log(
+              `synthetic sweep: checked=${synthetic.checkedForms} healthy=${synthetic.healthy} failing=${synthetic.failing}`
+            );
+          }
+        } catch (e) {
+          console.error("synthetic check sweep failed:", e instanceof Error ? e.stack ?? e.message : String(e));
+        }
       })()
+    );
+  },
+  async queue(batch: MessageBatch<QueueJob>, env: Bindings): Promise<void> {
+    const report = await handleQueueBatch(batch, env);
+    console.log(
+      `queue batch: acked=${report.acked} retried=${report.retried} deadLettered=${report.deadLettered}`
     );
   },
 };

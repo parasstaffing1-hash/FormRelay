@@ -43,6 +43,11 @@ export type Bindings = {
   STRIPE_WEBHOOK_SECRET?: string;
   AI_API_KEY?: string;
   AI_MODEL?: string;
+  AI_API_URL?: string;
+  ENRICHMENT_API_URL?: string;
+  ENRICHMENT_API_KEY?: string;
+  ENCRYPTION_MASTER_KEY?: string;
+  DELIVERY_QUEUE?: Queue;
 };
 
 export type FormRow = {
@@ -75,9 +80,12 @@ export type FormRow = {
   spam_rules_json?: string;
   score_rules_json?: string;
   workspace_id?: string;
+  zero_pii_email?: number;
+  encrypted_fields_json?: string;
+  synthetic_check_interval_min?: number;
 };
 
-export type SubmissionStatus = "in_progress" | "partial" | "completed" | "abandoned" | "spam" | "deleted";
+export type SubmissionStatus = "in_progress" | "partial" | "completed" | "abandoned" | "buffered" | "spam" | "deleted";
 
 export type SubmissionRow = {
   id: number;
@@ -172,7 +180,7 @@ export type FileWithContext = FileRow & { form_name: string | null };
 export type ApiKeyRow = { id:string; name:string; prefix:string; hash:string; last4:string; scope?: "read" | "write" | "read_write" | string; expires_at?: number | null; last_used_at:number|null; created_at:number };
 export type AuditRow = { id:number; action:string; target_id:string; detail:string; created_at:number };
 
-export type WorkflowAction = { type: "email" | "webhook" | "notify" | "add_tag" | "wait" | "integration"; url?: string; value?: string; delayMs?: number; provider?: string; mapping?: Record<string, string> };
+export type WorkflowAction = { type: "email" | "webhook" | "notify" | "add_tag" | "wait" | "integration" | "enrich_and_score"; url?: string; value?: string; token?: string; delayMs?: number; provider?: string; mapping?: Record<string, string> };
 export type WorkflowCondition = { field: string; operator: "equals" | "not_equals" | "contains" | "gt" | "lt" | "is_not_empty"; value?: string };
 export type WorkflowRow = { id: string; form_id: string | null; name: string; trigger: "submission.completed" | "submission.partial" | "score.threshold" | "response.updated" | string; condition_json: string; actions_json: string; active: number; created_at: number; updated_at: number };
 export type WorkflowRunRow = { id: string; workflow_id: string; submission_id: number | null; status: "running" | "succeeded" | "failed" | string; started_at: number; finished_at: number | null; error: string };

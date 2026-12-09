@@ -1,0 +1,11 @@
+{
+  "name": "@formrelay/react",
+  "version": "1.0.0",
+  "description": "Zero-dependency React & Next.js hook for FormRelay with Formspree-compatible fields and abandonment recovery.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "peerDependencies": {
+    "react": ">=18.0.0"
+  }
+}

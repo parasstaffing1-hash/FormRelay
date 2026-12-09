@@ -249,6 +249,25 @@ export function submissionEmailText(formName: string, data: Record<string, strin
   return `New submission to ${formName}\n\n${lines.join("\n")}\n`;
 }
 
+
+export function zeroPiiEmailHtml(formName: string, submissionId?: number | null, viewUrl?: string): string {
+  const ref = submissionId != null ? ` #${submissionId}` : "";
+  const link = viewUrl
+    ? `<p style="margin-top:16px"><a href="${escapeHtml(viewUrl)}" style="display:inline-block;padding:10px 16px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600">View encrypted submission securely</a></p>`
+    : `<p style="margin-top:12px;color:#4b5563">Sign in to your FormRelay workspace to decrypt and view this submission.</p>`;
+  return `<div style="font-family:system-ui,sans-serif;max-width:560px">
+<h2 style="font-size:16px">New encrypted submission${ref} to <code>${escapeHtml(formName)}</code></h2>
+<p style="font-size:14px;color:#374151">Zero-PII Email Mode is enabled for this form. Field values are withheld from email to protect sensitive data.</p>
+${link}
+</div>`;
+}
+
+export function zeroPiiEmailText(formName: string, submissionId?: number | null, viewUrl?: string): string {
+  const ref = submissionId != null ? ` #${submissionId}` : "";
+  const link = viewUrl ? `\nView securely: ${viewUrl}\n` : "\nSign in to your FormRelay workspace to view.\n";
+  return `New encrypted submission${ref} to ${formName}\n\nZero-PII Email Mode is enabled. Field values are withheld from email to protect sensitive data.${link}`;
+}
+
 /* ------------------------------------------------------------------- sending */
 
 /** Skipped sends are reported distinctly from failures; neither is reported as success. */
@@ -258,11 +277,14 @@ function idempotencyKey(form: FormRow, submissionId: number | null | undefined, 
   return submissionId == null ? undefined : "formrelay:" + form.id + ":" + submissionId + ":" + kind;
 }
 
+export type NotificationOptions = { zeroPii?: boolean; viewUrl?: string };
+
 export async function sendNotification(
   env: EmailEnv,
   form: FormRow,
   data: Record<string, string>,
   submissionId?: number | null,
+  options?: NotificationOptions,
 ): Promise<SendOutcome> {
   const provider = selectProvider(env);
   if (!provider) return { sent: false, skipped: "no email provider configured" };
@@ -270,13 +292,20 @@ export async function sendNotification(
   const from = senderAddress(env);
   if (!from) return { sent: false, skipped: "MAIL_FROM is not set and the provider has no sandbox sender" };
 
-  const replyTo = data._replyto || data.email || "";
+  const zeroPii = Boolean(options?.zeroPii ?? form.zero_pii_email);
+  const replyTo = zeroPii ? "" : (data._replyto || data.email || "");
   const result = await provider.send({
     to: form.notify_email,
     from,
-    subject: `[${form.name}] ${data._subject || "New submission"}`,
-    html: submissionEmailHtml(form.name, data),
-    text: submissionEmailText(form.name, data),
+    subject: zeroPii
+      ? `[${form.name}] New encrypted submission${submissionId != null ? ` #${submissionId}` : ""}`
+      : `[${form.name}] ${data._subject || "New submission"}`,
+    html: zeroPii
+      ? zeroPiiEmailHtml(form.name, submissionId, options?.viewUrl)
+      : submissionEmailHtml(form.name, data),
+    text: zeroPii
+      ? zeroPiiEmailText(form.name, submissionId, options?.viewUrl)
+      : submissionEmailText(form.name, data),
     ...(/\S+@\S+\.\S+/.test(replyTo) ? { replyTo } : {}),
     idempotencyKey: idempotencyKey(form, submissionId, "notification"),
   });

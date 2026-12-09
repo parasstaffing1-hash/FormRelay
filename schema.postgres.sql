@@ -3,8 +3,8 @@
 --   node scripts/pg-schema.mjs
 --
 -- SQLite -> PostgreSQL mappings applied:
---   AUTOINCREMENT -> BIGSERIAL: 14
---   INTEGER -> BIGINT (epoch-ms overflows int4): 93
+--   AUTOINCREMENT -> BIGSERIAL: 16
+--   INTEGER -> BIGINT (epoch-ms overflows int4): 108
 --
 -- Deliberately unchanged: TEXT, CHECK constraints, partial indexes (WHERE clauses) and
 -- IF NOT EXISTS are all valid Postgres and mean the same thing in both engines.
@@ -109,6 +109,9 @@ CREATE TABLE IF NOT EXISTS forms (
   closed_message TEXT NOT NULL DEFAULT '',
   one_per_respondent BIGINT NOT NULL DEFAULT 0,
   workspace_id TEXT NOT NULL DEFAULT 'ws_default',
+  zero_pii_email BIGINT NOT NULL DEFAULT 0,
+  encrypted_fields_json TEXT NOT NULL DEFAULT '[]',
+  synthetic_check_interval_min BIGINT NOT NULL DEFAULT 0,
   prefill_signed_only BIGINT NOT NULL DEFAULT 0,
   pow_bits BIGINT NOT NULL DEFAULT 0,
   unique_mode TEXT NOT NULL DEFAULT 'off',
@@ -443,3 +446,55 @@ CREATE TABLE IF NOT EXISTS rate_counters (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rate_counters_window ON rate_counters (window_start);
+
+
+-- Premium SaaS: workspace billing & zero-loss overage buffering
+CREATE TABLE IF NOT EXISTS workspace_billing (
+  workspace_id TEXT PRIMARY KEY,
+  plan TEXT NOT NULL DEFAULT 'trial',
+  status TEXT NOT NULL DEFAULT 'trialing',
+  stripe_customer_id TEXT,
+  stripe_subscription_id TEXT,
+  current_period_end BIGINT,
+  monthly_submission_limit BIGINT NOT NULL DEFAULT 500,
+  monthly_enrichment_limit BIGINT NOT NULL DEFAULT 100,
+  seat_limit BIGINT NOT NULL DEFAULT 3,
+  updated_at BIGINT NOT NULL
+);
+
+-- Premium SaaS: per-workspace wrapped AES-256-GCM data encryption keys
+CREATE TABLE IF NOT EXISTS workspace_keys (
+  workspace_id TEXT PRIMARY KEY,
+  wrapped_dek TEXT NOT NULL,
+  key_version BIGINT NOT NULL DEFAULT 1,
+  created_at BIGINT NOT NULL,
+  rotated_at BIGINT
+);
+
+-- Premium SaaS: automated synthetic form uptime checks
+CREATE TABLE IF NOT EXISTS synthetic_checks (
+  id BIGSERIAL PRIMARY KEY,
+  form_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  latency_ms BIGINT NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  checked_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_synthetic_checks_form ON synthetic_checks (form_id, checked_at DESC);
+
+-- Premium SaaS: B2B domain enrichment and AI lead qualification
+CREATE TABLE IF NOT EXISTS lead_enrichments (
+  id BIGSERIAL PRIMARY KEY,
+  submission_id BIGINT NOT NULL,
+  contact_id TEXT,
+  domain TEXT NOT NULL DEFAULT '',
+  company_json TEXT NOT NULL DEFAULT '{}',
+  ai_score BIGINT NOT NULL DEFAULT 0,
+  ai_intent TEXT NOT NULL DEFAULT 'other',
+  ai_summary TEXT NOT NULL DEFAULT '',
+  created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_lead_enrichments_sub ON lead_enrichments (submission_id);
+CREATE INDEX IF NOT EXISTS idx_lead_enrichments_contact ON lead_enrichments (contact_id);

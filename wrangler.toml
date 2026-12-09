@@ -35,3 +35,21 @@ bucket_name = "formrelay-files"
 # backoff has elapsed; without this trigger a failed delivery is never retried.
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Guaranteed async delivery via Cloudflare Queues + Dead-Letter Queue.
+# Create once:
+#   npx wrangler queues create formrelay-delivery
+#   npx wrangler queues create formrelay-dlq
+# Then uncomment to route webhooks, emails, workflows, and enrichment through Queues.
+# When omitted, src/queue.ts gracefully executes jobs inline for local dev.
+#
+# [[queues.producers]]
+# binding = "DELIVERY_QUEUE"
+# queue = "formrelay-delivery"
+#
+# [[queues.consumers]]
+# queue = "formrelay-delivery"
+# max_batch_size = 10
+# max_batch_timeout = 5
+# max_retries = 5
+# dead_letter_queue = "formrelay-dlq"
